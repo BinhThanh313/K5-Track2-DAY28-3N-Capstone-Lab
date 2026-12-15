@@ -1,0 +1,94 @@
+# Data contract tầng Silver (kiểu ODCS, Open Data Contract Standard).
+# Mỗi check là một câu SQL trả về CÁC DÒNG VI PHẠM (cột đầu tiên là khóa để làm mẫu):
+#   0 dòng = đạt. Có dòng -> bước contract trả 422, Airflow không retry, Gold không công bố.
+# Bảng trong SQL là view của Silver: accounts, orders, credit_requests, documents.
+# Không hardcode ID hay số tiền của dữ liệu cụ thể; chỉ quy tắc nghiệp vụ (DATA-SPEC, DEFINITIONS).
+apiVersion: v3.0.0
+kind: DataContract
+id: vin-day28-silver
+name: Day 28 · Silver CRM/ERP và tài liệu
+version: 1.0.0
+status: active
+owner: vai A (Data)
+
+datasets:
+  - name: silver.accounts
+    table: accounts
+    step: contract
+    checks:
+      - name: table_not_empty
+        sql: SELECT 'accounts' WHERE (SELECT count(*) FROM accounts) = 0
+      - name: id_unique
+        sql: SELECT id FROM accounts GROUP BY id HAVING count(*) > 1
+      - name: id_format
+        sql: SELECT coalesce(id, '<null>') FROM accounts WHERE id IS NULL OR NOT regexp_full_match(id, 'C-[0-9]+')
+      - name: display_name_not_blank
+        sql: SELECT id FROM accounts WHERE display_name IS NULL OR trim(display_name) = ''
+      - name: region_not_blank
+        sql: SELECT id FROM accounts WHERE region IS NULL OR trim(region) = ''
+      - name: segment_domain
+        sql: SELECT id FROM accounts WHERE segment IS NULL OR segment NOT IN ('sme', 'mid', 'enterprise')
+      - name: status_domain
+        sql: SELECT id FROM accounts WHERE status IS NULL OR status NOT IN ('active', 'paused', 'pending')
+      - name: credit_non_negative
+        sql: SELECT id FROM accounts WHERE credit_vnd IS NULL OR credit_vnd < 0
+      - name: credit_within_segment_cap
+        description: Trần hạn mức theo phân khúc (sme 400 triệu, mid 2 tỷ, enterprise 10 tỷ)
+        sql: |
+          SELECT id FROM accounts
+          WHERE credit_vnd > CASE segment
+                               WHEN 'sme'        THEN 400000000
+                               WHEN 'mid'        THEN 2000000000
+                               WHEN 'enterprise' THEN 10000000000
+                             END
+
+  - name: silver.orders
+    table: orders
+    step: contract
+    checks:
+      - name: table_not_empty
+        sql: SELECT 'orders' WHERE (SELECT count(*) FROM orders) = 0
+      - name: id_unique
+        sql: SELECT id FROM orders GROUP BY id HAVING count(*) > 1
+      - name: account_fk
+        sql: SELECT o.id FROM orders o LEFT JOIN accounts a ON a.id = o.account_id WHERE a.id IS NULL
+      - name: amount_non_negative
+        sql: SELECT id FROM orders WHERE amount_vnd IS NULL OR amount_vnd < 0
+      - name: status_domain
+        sql: SELECT id FROM orders WHERE status IS NULL OR status NOT IN ('draft', 'confirmed', 'paid')
+
+  - name: silver.credit_requests
+    table: credit_requests
+    step: contract
+    checks:
+      - name: id_unique
+        sql: SELECT id FROM credit_requests GROUP BY id HAVING count(*) > 1
+      - name: account_fk
+        sql: SELECT r.id FROM credit_requests r LEFT JOIN accounts a ON a.id = r.account_id WHERE a.id IS NULL
+      - name: requested_positive
+        sql: SELECT id FROM credit_requests WHERE requested_vnd IS NULL OR requested_vnd <= 0
+      - name: status_domain
+        sql: SELECT id FROM credit_requests WHERE status IS NULL OR status NOT IN ('submitted', 'approved', 'rejected')
+      - name: reason_not_blank
+        sql: SELECT id FROM credit_requests WHERE reason IS NULL OR trim(reason) = ''
+      - name: idempotency_key_unique
+        sql: SELECT idempotency_key FROM credit_requests GROUP BY idempotency_key HAVING count(*) > 1
+
+  - name: silver.documents
+    table: documents
+    step: docs_contract
+    checks:
+      - name: table_not_empty
+        sql: SELECT 'documents' WHERE (SELECT count(*) FROM documents) = 0
+      - name: id_unique
+        sql: SELECT doc_id FROM documents GROUP BY doc_id HAVING count(*) > 1
+      - name: id_format
+        sql: SELECT coalesce(doc_id, '<null>') FROM documents WHERE doc_id IS NULL OR NOT regexp_full_match(doc_id, 'DOC-[A-Z]+-[0-9]{2}')
+      - name: title_not_blank
+        sql: SELECT doc_id FROM documents WHERE title IS NULL OR trim(title) = ''
+      - name: content_not_blank
+        sql: SELECT doc_id FROM documents WHERE content IS NULL OR trim(content) = ''
+      - name: category_domain
+        sql: SELECT doc_id FROM documents WHERE category IS NULL OR category NOT IN ('credit', 'order', 'data', 'ops', 'privacy', 'agent', 'vendor')
+      - name: min_role_domain
+        sql: SELECT doc_id FROM documents WHERE min_role IS NULL OR min_role NOT IN ('viewer', 'analyst', 'admin')
