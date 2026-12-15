@@ -1,0 +1,3 @@
+# compose/data.yml · chủ sở hữu: vai A. Ngày 0 để rỗng; vai A thêm service trên nhánh của mình.
+# Đường dẫn tương đối tính từ thư mục compose/ (build context: ..). Network khai báo trong docker-compose.yml.
+services: {}

@@ -1,0 +1,24 @@
+# Khung chung (Ngày 0). Mỗi vai chỉ sửa file compose của mình:
+#   compose/core.yml      B  (postgres, minio, qdrant, litellm, ... ; bản tối thiểu ngày 0, B hoàn thiện)
+#   compose/data.yml      A  (kafka, connect, register-cdc, pipeline, airflow, prometheus, grafana)
+#   compose/platform.yml  B  (vllm-embedding, mcp-*, langfuse, clickhouse, redis)
+#   compose/agent.yml     C  (agent-api, research-agent, sandbox-runner)
+# Đường dẫn tương đối trong mỗi file include tính từ thư mục compose/ (vd. build context: ..).
+# Biến lấy từ .env ở thư mục gốc (sao chép từ .env.example).
+# Mock nằm trong profile `mock`, KHÔNG bật trong `make up`.
+name: vin-day28
+
+networks:
+  core-net: {}          # db, kafka, minio, qdrant
+  agents-net: {}        # agent-api, mcp-*, litellm, research-agent
+  obs-net: {}           # prometheus, grafana, langfuse
+  sandbox-net:          # chỉ sandbox-runner và container chạy code
+    internal: true
+  models:               # vllm-embedding <-> litellm, không ra ngoài
+    internal: true
+
+include:
+  - compose/core.yml
+  - compose/data.yml
+  - compose/platform.yml
+  - compose/agent.yml

@@ -1,0 +1,3 @@
+# compose/agent.yml · chủ sở hữu: vai C. Ngày 0 để rỗng; vai C thêm service trên nhánh của mình.
+# Đường dẫn tương đối tính từ thư mục compose/ (build context: ..). Network khai báo trong docker-compose.yml.
+services: {}

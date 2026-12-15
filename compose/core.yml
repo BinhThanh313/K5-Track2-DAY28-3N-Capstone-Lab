@@ -1,0 +1,123 @@
+# compose/core.yml · bản TỐI THIỂU ngày 0, đủ để mỗi vai chạy thử trên máy mình.
+# Chủ sở hữu: B. B hoàn thiện (B1): API key/virtual key, healthcheck chặt hơn, init đủ vai trò...
+# Image MinIO: Docker Hub không còn minio/minio, dùng bản fork cộng đồng pgsty/minio (cùng CLI/API).
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    command:
+      - postgres
+      - -c
+      - wal_level=logical          # bắt buộc cho Debezium (CDC)
+      - -c
+      - max_replication_slots=10
+      - -c
+      - max_wal_senders=10
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${PG_ADMIN_PASSWORD:?}
+      CDC_PASSWORD: ${CDC_PASSWORD:?}
+      INGEST_DB_PASSWORD: ${INGEST_DB_PASSWORD:?}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?}
+      AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD:?}
+      LITELLM_DB_PASSWORD: ${LITELLM_DB_PASSWORD:?}
+      LANGFUSE_DB_PASSWORD: ${LANGFUSE_DB_PASSWORD:?}
+      AGENT_DB_PASSWORD: ${AGENT_DB_PASSWORD:?}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ../infra/postgres/init.sh:/docker-entrypoint-initdb.d/00-init.sh:ro
+      - ../contracts/schema.sql:/contracts/schema.sql:ro
+    networks: [core-net]
+    mem_limit: 1g
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d capstone"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?}
+    volumes:
+      - minio-data:/data
+    ports:
+      - "127.0.0.1:28103:9000"     # S3 API
+      - "127.0.0.1:28104:9001"     # console
+    networks: [core-net]
+    mem_limit: 800m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  minio-init:                       # chạy 1 lần: tạo 3 bucket (idempotent)
+    image: pgsty/mc:RELEASE.2026-12-07T07-00-00Z
+    depends_on:
+      minio: {condition: service_healthy}
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" &&
+        mc mb --ignore-existing local/lake local/artifacts local/langfuse
+    networks: [core-net]
+    mem_limit: 128m
+    restart: "no"
+
+  qdrant:
+    image: qdrant/qdrant:v1.20.3
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?}
+    volumes:
+      - qdrant-data:/qdrant/storage
+    ports:
+      - "127.0.0.1:28107:6333"
+    networks: [core-net, agents-net, obs-net]
+    mem_limit: 1g
+    restart: unless-stopped
+    healthcheck:                    # image không có curl: hỏi /readyz (không cần API key) bằng bash /dev/tcp
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/6333 && printf \"GET /readyz HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q \"200 OK\" <&3'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  litellm:
+    image: ghcr.io/berriai/litellm:v1.111.0
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    env_file:
+      - path: ../.llm.env           # LLM_API_KEY của nhóm (gitignored, chmod 600)
+        required: false
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?}
+      DATABASE_URL: postgresql://litellm:${LITELLM_DB_PASSWORD:?}@postgres:5432/litellm
+      LLM_MODEL: ${LLM_MODEL:-openrouter/anthropic/claude-haiku-4.5}
+      STORE_MODEL_IN_DB: "True"
+    volumes:
+      - ../infra/litellm/config.yaml:/app/config.yaml:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+    ports:
+      - "127.0.0.1:28108:4000"
+    networks: [core-net, agents-net, obs-net, models]
+    mem_limit: 2g
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness', timeout=4)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+
+volumes:
+  pg-data: {}
+  minio-data: {}
+  qdrant-data: {}
