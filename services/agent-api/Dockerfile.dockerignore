@@ -1,0 +1,8 @@
+**
+!services/agent-api/requirements.txt
+!services/agent-api/*.py
+!services/sandbox-runner/*.py
+!services/research-agent/*.py
+!mocks/agent/mcp-stub/*.py
+!tests/acceptance/*.py
+!mocks/agent/scripted/*.py

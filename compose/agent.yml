@@ -1,0 +1,61 @@
+x-build: &build
+  context: ..
+  dockerfile: services/agent-api/Dockerfile
+x-base: &base
+  restart: on-failure:3
+  mem_limit: 384m
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=4)"]
+    interval: 10s
+    timeout: 5s
+    retries: 6
+    start_period: 20s
+x-gateway: &gateway
+  JWT_SECRET: ${JWT_SECRET:?}
+  A2A_TOKEN: ${A2A_TOKEN:?}
+  MCP_URL: ${MCP_URL:-http://litellm:4000/mcp}
+  MCP_SERVERS: ${MCP_SERVERS:-mcp_data,mcp_knowledge,mcp_actions}
+  LLM_URL: ${LLM_URL:-http://litellm:4000/v1}
+
+services:
+  agent-api:
+    <<: *base
+    build: *build
+    ports: ["127.0.0.1:28101:8000"]
+    mem_limit: 512m
+    networks: [agents-net, core-net, sandbox-net, obs-net]
+    environment:
+      <<: *gateway
+      LITELLM_KEY: ${AGENT_LITELLM_KEY:?}
+      AGENT_DB_URI: ${AGENT_DB_URI:-postgresql://agent_state:${AGENT_DB_PASSWORD:?}@postgres:5432/agent}
+      VIEWER_PASSWORD: ${VIEWER_PASSWORD:?}
+      ANALYST_PASSWORD: ${ANALYST_PASSWORD:?}
+      SANDBOX_TOKEN: ${SANDBOX_TOKEN:?}
+      METRICS_TOKEN: ${METRICS_TOKEN:?}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_HOST: ${LANGFUSE_HOST:-http://langfuse-web:3000}
+  research-agent:
+    <<: *base
+    build:
+      <<: *build
+      args: {COMPONENT: services/research-agent}
+    ports: ["127.0.0.1:28111:8000"]
+    networks: [agents-net, obs-net]
+    environment:
+      <<: *gateway
+      LITELLM_KEY: ${RESEARCH_LITELLM_KEY:?}
+  sandbox-runner:
+    <<: *base
+    build:
+      <<: *build
+      args: {COMPONENT: services/sandbox-runner}
+    user: "0:0"
+    cap_drop: [ALL]
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+    networks: [sandbox-net]
+    environment:
+      SANDBOX_TOKEN: ${SANDBOX_TOKEN:?}
+      METRICS_TOKEN: ${METRICS_TOKEN:?}
