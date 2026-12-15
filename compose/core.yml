@@ -1,6 +1,7 @@
-# compose/core.yml · bản TỐI THIỂU ngày 0, đủ để mỗi vai chạy thử trên máy mình.
-# Chủ sở hữu: B. B hoàn thiện (B1): API key/virtual key, healthcheck chặt hơn, init đủ vai trò...
-# Image MinIO: Docker Hub không còn minio/minio, dùng bản fork cộng đồng pgsty/minio (cùng CLI/API).
+# compose/core.yml · Chủ sở hữu: B (B1). Postgres, MinIO, Qdrant, LiteLLM + khởi tạo một lần.
+# - Mọi cổng publish bind 127.0.0.1; giới hạn RAM theo contracts/ram-budget.md.
+# - Image MinIO: Docker Hub không còn minio/minio, dùng bản fork cộng đồng pgsty/minio (cùng CLI/API).
+# - Network/volume khai báo ở docker-compose.yml gốc.
 
 services:
   postgres:
@@ -13,6 +14,10 @@ services:
       - max_replication_slots=10
       - -c
       - max_wal_senders=10
+      - -c
+      - max_connections=200        # litellm, langfuse, airflow, agent, mcp-* dùng chung
+      - -c
+      - shared_buffers=128MB
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${PG_ADMIN_PASSWORD:?}
@@ -49,7 +54,7 @@ services:
       - "127.0.0.1:28103:9000"     # S3 API
       - "127.0.0.1:28104:9001"     # console
     networks: [core-net]
-    mem_limit: 800m
+    mem_limit: 512m
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "mc", "ready", "local"]
@@ -77,12 +82,13 @@ services:
     image: qdrant/qdrant:v1.20.3
     environment:
       QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?}
+      QDRANT__TELEMETRY_DISABLED: "true"
     volumes:
       - qdrant-data:/qdrant/storage
     ports:
       - "127.0.0.1:28107:6333"
     networks: [core-net, agents-net, obs-net]
-    mem_limit: 1g
+    mem_limit: 512m
     restart: unless-stopped
     healthcheck:                    # image không có curl: hỏi /readyz (không cần API key) bằng bash /dev/tcp
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/6333 && printf \"GET /readyz HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q \"200 OK\" <&3'"]
@@ -92,7 +98,7 @@ services:
 
   litellm:
     image: ghcr.io/berriai/litellm:v1.111.0
-    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    command: ["--config", "/app/config.yaml", "--port", "4000", "--num_workers", "1"]
     env_file:
       - path: ../.llm.env           # LLM_API_KEY của nhóm (gitignored, chmod 600)
         required: false
@@ -101,6 +107,11 @@ services:
       DATABASE_URL: postgresql://litellm:${LITELLM_DB_PASSWORD:?}@postgres:5432/litellm
       LLM_MODEL: ${LLM_MODEL:-openrouter/anthropic/claude-haiku-4.5}
       STORE_MODEL_IN_DB: "True"
+      # trace gửi lên Langfuse (B5); Langfuse chưa chạy thì LiteLLM chỉ ghi log lỗi, không chặn request
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:?}
+      LANGFUSE_HOST: ${LANGFUSE_HOST:-http://langfuse-web:3000}
+      LANGFUSE_OTEL_HOST: ${LANGFUSE_HOST:-http://langfuse-web:3000}
     volumes:
       - ../infra/litellm/config.yaml:/app/config.yaml:ro
     depends_on:
@@ -108,14 +119,32 @@ services:
     ports:
       - "127.0.0.1:28108:4000"
     networks: [core-net, agents-net, obs-net, models]
-    mem_limit: 2g
+    mem_limit: 1536m
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness', timeout=4)\""]
       interval: 10s
       timeout: 5s
-      retries: 20
-      start_period: 40s
+      retries: 30
+      start_period: 60s
+
+  litellm-init:                     # chạy 1 lần: tạo/cập nhật virtual key có ngân sách (idempotent)
+    image: ghcr.io/berriai/litellm:v1.111.0
+    entrypoint: ["python", "/init/litellm_keys.py"]
+    environment:
+      LITELLM_URL: http://litellm:4000
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?}
+      AGENT_LITELLM_KEY: ${AGENT_LITELLM_KEY:?}
+      RESEARCH_LITELLM_KEY: ${RESEARCH_LITELLM_KEY:?}
+      PIPELINE_LITELLM_KEY: ${PIPELINE_LITELLM_KEY:?}
+      MCP_LITELLM_KEY: ${MCP_LITELLM_KEY:?}
+    volumes:
+      - ../infra/litellm/litellm_keys.py:/init/litellm_keys.py:ro
+    depends_on:
+      litellm: {condition: service_healthy}
+    networks: [agents-net]
+    mem_limit: 256m
+    restart: "no"
 
 volumes:
   pg-data: {}
