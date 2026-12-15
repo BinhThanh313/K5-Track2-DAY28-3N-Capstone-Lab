@@ -1,0 +1,7 @@
+2026-12-15T08:50:01.211478+00:00 Role C smoke only, scripted LLM, MCP stub, PostgreSQL, Docker
+PASS authentication, RBAC and document filtering
+1006c4761527
+PASS isolated threads, reject, restart, approve and replay
+PASS sandbox runc
+PASS A2A card, authentication, task and sources
+PASS Prometheus agent and research metrics
