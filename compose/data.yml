@@ -82,5 +82,40 @@ services:
     mem_limit: 256m
     restart: "no"
 
+  pipeline:                           # Bronze -> Silver -> contract -> Gold -> publish, API đọc Gold đã công bố
+    build:
+      context: ../services/pipeline
+    image: vin-day28/pipeline:dev
+    environment:
+      PIPELINE_TOKEN: ${PIPELINE_TOKEN:?}
+      KAFKA_BOOTSTRAP: kafka:9092
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?}
+      LAKE_BUCKET: lake
+      SERVING_DSN: postgresql://ingest:${INGEST_DB_PASSWORD:?}@postgres:5432/capstone
+      DOCS_PATH: /data/docs/policies.json
+      LITELLM_URL: ${LITELLM_URL:-http://litellm:4000}
+      PIPELINE_LITELLM_KEY: ${PIPELINE_LITELLM_KEY:-}
+      QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+      QDRANT_API_KEY: ${QDRANT_API_KEY:?}
+    volumes:
+      - ../data/docs:/data/docs:ro
+    depends_on:
+      kafka: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+      minio-init: {condition: service_completed_successfully}
+    ports:
+      - "127.0.0.1:28116:8000"
+    networks: [core-net, agents-net, obs-net]
+    mem_limit: 1536m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
 volumes:
   kafka-data: {}
