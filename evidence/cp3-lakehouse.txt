@@ -1,0 +1,86 @@
+# CP3 · Lakehouse (driver=manual)
+thời điểm: 2026-12-15T10:23:12Z
+
+## 0. Trạng thái ban đầu
+gold_version đã công bố: 14
+  bronze/cdc               v18   2535 dòng
+  bronze/documents         v0    45 dòng
+  silver/accounts          v18   200 dòng
+  silver/orders            v6    2000 dòng
+  silver/credit_requests   v0    300 dòng
+  silver/documents         v0    45 dòng
+  gold/account_facts       v14   200 dòng
+  gold/region_summary      v14   8 dòng
+
+## 1. Sửa nguồn -> gold_version tăng, /facts đổi
+UPDATE C-1081 credit_vnd 80000000 -> 60000000
+  bronze   -> HTTP 200 changed=True
+  silver   -> HTTP 200 {'changed': True}
+  contract -> HTTP 200 {'changed': True, 'checks': 20}
+  gold     -> HTTP 200 {'changed': True, 'gold_version': 15}
+  publish  -> HTTP 200 {'changed': True, 'gold_version': 15}
+gold_version 14 -> 15 ; /facts/C-1081 credit_vnd = 60000000 (3 giây)
+  => OK: gold_version tăng và /facts phản ánh giá trị mới
+
+## 2. Hạn mức vượt trần phân khúc -> contract 422, Gold KHÔNG đổi, có quarantine; sửa lại -> công bố
+UPDATE C-1138 (sme) credit_vnd 70000000 -> 450000000 (trần sme = 400000000)
+  bronze   -> HTTP 200 changed=True
+  silver   -> HTTP 200 {'changed': True}
+  contract -> HTTP 422 {'checks': 20, 'failed': [{'dataset': 'silver.accounts', 'check': 'credit_within_segment_cap', 'violations': 1, 'sample_keys': ['C-1138']}]}
+  (dừng: các bước sau = upstream_failed)
+quarantine: s3://lake/quarantine/contract/20261215/contract-cp3__contract__1797330242.json -> 1 dòng vi phạm
+  => OK: có file quarantine cho dòng vi phạm
+gold_version vẫn = 15 ; /facts/C-1138 credit_vnd vẫn = 70000000 ; lineage FAIL: ['data contract violated: Gold not published']
+  => OK: Gold giữ nguyên phiên bản đã công bố và giá trị cũ
+Sửa nguồn: UPDATE C-1138 credit_vnd -> 400000000 (không vượt trần, hợp lệ)
+  bronze   -> HTTP 200 changed=True
+  silver   -> HTTP 200 {'changed': True}
+  contract -> HTTP 200 {'changed': True, 'checks': 20}
+  gold     -> HTTP 200 {'changed': True, 'gold_version': 16}
+  publish  -> HTTP 200 {'changed': True, 'gold_version': 16}
+gold_version 15 -> 16 ; /facts/C-1138 credit_vnd = 400000000
+  => OK: sau khi sửa, Gold được công bố lại
+
+## 3. Xóa một khách -> biến mất khỏi Silver/Gold/serving
+Thêm khách tạm C-1201 (+1 đơn paid)
+  bronze   -> HTTP 200 changed=True
+  silver   -> HTTP 200 {'changed': True}
+  contract -> HTTP 200 {'changed': True, 'checks': 20}
+  gold     -> HTTP 200 {'changed': True, 'gold_version': 17}
+  publish  -> HTTP 200 {'changed': True, 'gold_version': 17}
+  /facts/C-1201 confirmed_order_count = 1
+DELETE C-1201 (ON DELETE CASCADE xóa luôn đơn)
+  bronze   -> HTTP 200 changed=True
+  silver   -> HTTP 200 {'changed': True}
+  contract -> HTTP 200 {'changed': True, 'checks': 20}
+  gold     -> HTTP 200 {'changed': True, 'gold_version': 18}
+  publish  -> HTTP 200 {'changed': True, 'gold_version': 18}
+GET /facts/C-1201 -> HTTP 404 ; serving.account_features có 0 dòng
+  => OK: khách đã xóa biến mất khỏi Gold và serving
+
+## 4. Chạy lại bronze 2 lần (replay) -> số dòng không đổi, Gold không đổi
+  bronze lần 1 -> HTTP 200 changed=False rows=0
+  bronze lần 2 -> HTTP 200 changed=False rows=0
+  silver -> HTTP 200 changed=False
+  contract -> HTTP 200 changed=True
+  gold -> HTTP 200 changed=False
+  publish -> HTTP 200 changed=False
+bronze/cdc: 2544 -> 2544 dòng ; gold_version: 18 -> 18
+  => OK: replay không trùng dòng, Gold không đổi
+
+## 5. Đối chiếu Gold với SQL độc lập trên nguồn (định nghĩa docs/DEFINITIONS.md)
+số khách API / nguồn / khớp: 200 200 True
+  => OK: confirmed_order_count và confirmed_total_vnd khớp SQL nguồn
+
+## 6. Lineage và quarantine
+  2026-12-15T10:24:20.243Z pipeline.publish   COMPLETE 
+  2026-12-15T10:24:20.199Z pipeline.publish   START    
+  2026-12-15T10:24:20.007Z pipeline.gold      COMPLETE gold/account_facts rowCount=200, gold/region_summary rowCount=8
+  2026-12-15T10:24:19.757Z pipeline.gold      START    
+  2026-12-15T10:24:19.600Z pipeline.contract  COMPLETE contracts/contract rowCount=20
+  2026-12-15T10:24:19.398Z pipeline.contract  START    
+
+## Dọn dẹp: trả nguồn về giá trị ban đầu
+C-1081 credit_vnd=80000000, C-1138 credit_vnd=70000000 ; gold_version hiện tại: 19
+
+=> CP3 (mục 1-4 + đối chiếu) OK

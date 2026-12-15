@@ -56,6 +56,36 @@ cdc-verify:
 	@mkdir -p evidence
 	set -o pipefail; COMPOSE="$(COMPOSE)" PYTHON="$(PYTHON)" DATA_SEED=$(DATA_SEED) bash infra/cdc/verify.sh | tee evidence/cp2-cdc.txt
 
+# A4: gọi các bước pipeline bằng tay (Airflow làm việc này mỗi phút ở giai đoạn 4).
+# Token đọc từ .env, không in ra màn hình.
+PIPELINE_URL_HOST := http://127.0.0.1:28116
+PIPE_CURL = curl -sS -H "Authorization: Bearer $$(grep '^PIPELINE_TOKEN=' .env | cut -d= -f2-)" -H 'Content-Type: application/json'
+.PHONY: pipeline-up pipeline-step pipeline-run docs-run pipeline-get
+
+pipeline-up:
+	$(COMPOSE) up -d --build --wait minio minio-init pipeline
+
+# make pipeline-step STEP=bronze
+pipeline-step:
+	@$(PIPE_CURL) -X POST -d '{"airflow_run_id":"manual__$(STEP)"}' -w '  [HTTP %{http_code}]\n' $(PIPELINE_URL_HOST)/steps/$(STEP)
+
+pipeline-run:
+	@for s in bronze silver contract gold publish; do $(MAKE) --no-print-directory pipeline-step STEP=$$s; done
+
+docs-run:
+	@for s in docs_bronze docs_silver docs_contract; do $(MAKE) --no-print-directory pipeline-step STEP=$$s; done
+
+# make pipeline-get P=/facts/C-1001
+pipeline-get:
+	@$(PIPE_CURL) $(PIPELINE_URL_HOST)$(P); echo
+
 data-verify: data-check docs-check
 
 verify: data-verify
+
+# Tự kiểm CP3 -> evidence/cp3-lakehouse.txt (DRIVER=airflow sau khi có Airflow ở giai đoạn 4)
+DRIVER ?= manual
+.PHONY: pipeline-verify
+pipeline-verify:
+	@mkdir -p evidence
+	set -o pipefail; COMPOSE="$(COMPOSE)" PYTHON="$(PYTHON)" DRIVER=$(DRIVER) bash services/pipeline/scripts/verify_cp3.sh | tee evidence/cp3-lakehouse.txt
