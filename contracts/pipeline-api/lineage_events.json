@@ -1,0 +1,32 @@
+{
+  "count": 2,
+  "events": [
+    {
+      "eventType": "COMPLETE",
+      "eventTime": "2026-12-15T08:30:09Z",
+      "producer": "urn:vin-day28:pipeline",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/definitions/RunEvent",
+      "run": { "runId": "0193c9a4-6f1e-7c2a-9b1d-3f5e8a2c4d10", "facets": { "airflow_run_id": "scheduled__2026-12-15T08:29:00+00:00" } },
+      "job": { "namespace": "vin-day28", "name": "pipeline.gold" },
+      "inputs": [
+        { "namespace": "s3://lake", "name": "silver/accounts" },
+        { "namespace": "s3://lake", "name": "silver/orders" },
+        { "namespace": "s3://lake", "name": "silver/credit_requests" }
+      ],
+      "outputs": [
+        { "namespace": "s3://lake", "name": "gold/account_facts", "facets": { "version": 17, "outputStatistics": { "rowCount": 200 } } },
+        { "namespace": "s3://lake", "name": "gold/region_summary", "facets": { "version": 17, "outputStatistics": { "rowCount": 8 } } }
+      ]
+    },
+    {
+      "eventType": "START",
+      "eventTime": "2026-12-15T08:30:07Z",
+      "producer": "urn:vin-day28:pipeline",
+      "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/definitions/RunEvent",
+      "run": { "runId": "0193c9a4-6f1e-7c2a-9b1d-3f5e8a2c4d10", "facets": { "airflow_run_id": "scheduled__2026-12-15T08:29:00+00:00" } },
+      "job": { "namespace": "vin-day28", "name": "pipeline.gold" },
+      "inputs": [],
+      "outputs": []
+    }
+  ]
+}

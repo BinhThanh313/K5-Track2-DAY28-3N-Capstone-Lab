@@ -1,0 +1,16 @@
+{
+  "step": "contract",
+  "airflow_run_id": "scheduled__2026-12-15T08:32:00+00:00",
+  "message": "data contract violated: Gold not published",
+  "checks": 17,
+  "failed": [
+    {
+      "dataset": "silver.accounts",
+      "check": "credit_within_segment_cap",
+      "violations": 1,
+      "sample_keys": ["C-1042"]
+    }
+  ],
+  "report": "s3://lake/contracts/20261215/scheduled__2026-12-15T08:32:00+00:00.json",
+  "quarantine": "s3://lake/quarantine/contract/20261215/scheduled__2026-12-15T08:32:00+00:00.json"
+}

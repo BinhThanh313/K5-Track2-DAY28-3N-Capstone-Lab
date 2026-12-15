@@ -1,0 +1,8 @@
+{
+  "step": "bronze",
+  "airflow_run_id": "scheduled__2026-12-15T08:29:00+00:00",
+  "changed": true,
+  "rows": 12,
+  "quarantined": 0,
+  "seconds": 0.84
+}

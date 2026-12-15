@@ -1,0 +1,8 @@
+{
+  "gold_version": 17,
+  "region_summary_version": 17,
+  "published_at": "2026-12-15T08:30:12Z",
+  "cdc_delay_seconds": 3.4,
+  "rows": 200,
+  "airflow_run_id": "scheduled__2026-12-15T08:29:00+00:00"
+}

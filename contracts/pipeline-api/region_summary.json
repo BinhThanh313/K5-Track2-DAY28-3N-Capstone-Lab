@@ -1,0 +1,25 @@
+{
+  "gold_version": 17,
+  "region_summary_version": 17,
+  "published_at": "2026-12-15T08:30:12Z",
+  "rows": [
+    {
+      "region": "Hà Nội",
+      "account_count": 26,
+      "active_account_count": 21,
+      "total_credit_vnd": 41200000000,
+      "confirmed_order_count": 198,
+      "confirmed_total_vnd": 15730000000,
+      "open_request_count": 7
+    },
+    {
+      "region": "Đà Nẵng",
+      "account_count": 24,
+      "active_account_count": 18,
+      "total_credit_vnd": 29800000000,
+      "confirmed_order_count": 171,
+      "confirmed_total_vnd": 11240000000,
+      "open_request_count": 4
+    }
+  ]
+}

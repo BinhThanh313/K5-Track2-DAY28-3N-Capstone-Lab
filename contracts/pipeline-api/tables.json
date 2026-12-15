@@ -1,0 +1,13 @@
+{
+  "published_gold_version": 17,
+  "tables": [
+    { "name": "bronze/cdc",              "layer": "bronze", "version": 42, "rows": 2534, "updated_at": "2026-12-15T08:30:02Z" },
+    { "name": "bronze/documents",        "layer": "bronze", "version": 3,  "rows": 44,   "updated_at": "2026-12-15T08:20:05Z" },
+    { "name": "silver/accounts",         "layer": "silver", "version": 18, "rows": 200,  "updated_at": "2026-12-15T08:30:05Z" },
+    { "name": "silver/orders",           "layer": "silver", "version": 18, "rows": 2000, "updated_at": "2026-12-15T08:30:05Z" },
+    { "name": "silver/credit_requests",  "layer": "silver", "version": 18, "rows": 301,  "updated_at": "2026-12-15T08:30:05Z" },
+    { "name": "silver/documents",        "layer": "silver", "version": 3,  "rows": 42,   "updated_at": "2026-12-15T08:20:06Z" },
+    { "name": "gold/account_facts",      "layer": "gold",   "version": 17, "rows": 200,  "updated_at": "2026-12-15T08:30:09Z" },
+    { "name": "gold/region_summary",     "layer": "gold",   "version": 17, "rows": 8,    "updated_at": "2026-12-15T08:30:09Z" }
+  ]
+}

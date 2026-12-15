@@ -1,0 +1,14 @@
+{
+  "account_id": "C-1001",
+  "display_name": "Công ty TNHH Thiết bị Văn phòng Minh An",
+  "region": "Hà Nội",
+  "segment": "mid",
+  "status": "active",
+  "credit_vnd": 1500000000,
+  "confirmed_order_count": 12,
+  "confirmed_total_vnd": 845000000,
+  "open_request_count": 1,
+  "gold_version": 17,
+  "published_at": "2026-12-15T08:30:12Z",
+  "source": "gold/account_facts"
+}
