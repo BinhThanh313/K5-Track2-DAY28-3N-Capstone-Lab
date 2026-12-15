@@ -9,10 +9,10 @@ Repo chỉ có đặc tả, nên cả 22 container, mã nguồn, cấu hình, b�
 | Vai | Người | Phạm vi | Chặng | Rubric | Nhánh |
 |---|---|---|---|---|---|
 | **A · Data + Giám sát** | _(điền)_ | CDC, lakehouse, Airflow, tài liệu → Qdrant; Prometheus, SLO, Grafana | CP2, CP3, CP6 (một phần) | B 22, E (một phần) | `feat/data` |
-| **B · Platform + Gateway** (**người tích hợp**) | _(điền)_ | compose, Makefile, LiteLLM, vLLM embedding, JWT, 3 MCP server, Langfuse | CP1, CP4, CP7 | A 10, C 16, E (một phần) | `feat/platform` |
+| **B · Platform + Gateway** (**người tích hợp**) | BinhThanh313 | compose, Makefile, LiteLLM, vLLM embedding, JWT, 3 MCP server, Langfuse | CP1, CP4, CP7 | A 10, C 16, E (một phần) | `feat/platform` |
 | **C · Agent + Test** | _(điền)_ | agent-api, duyệt người, sandbox, research-agent (A2A), bộ `make test` | CP5 | D 20 | `feat/agent` |
 
-> Chọn B làm người tích hợp vì B nắm compose, mạng và Makefile, nên dễ gỡ lỗi khi ghép nhất. Nhóm có thể chọn người khác, nhưng người tích hợp **không tự review PR của chính mình** (xem mục Tích hợp).
+> B (BinhThanh313) là người tích hợp và là người **xong sau cùng**: B vừa làm phần mình, vừa review PR của A và C khi họ xong trước, rồi merge phần platform cuối cùng và chạy kiểm tra toàn hệ. B **không tự review PR của chính mình** (xem mục Tích hợp).
 
 ---
 
@@ -109,18 +109,23 @@ Mock chỉ dùng khi phát triển: chúng nằm trong profile `mock` của comp
 
 ---
 
-## Bước 3 · Review và tích hợp (người tích hợp: B)
+## Bước 3 · Review và tích hợp (người tích hợp: B, xong sau cùng)
 
 ### Quy trình
 
-1. Mỗi người mở PR từ nhánh của mình vào nhánh `integration`, mô tả: đã làm gì, cách tự kiểm, bằng chứng nằm ở đâu.
-2. Người tích hợp review theo checklist bên dưới. Nếu có lỗi thì **comment trên PR để chủ nhánh tự sửa**, không tự sửa hộ (để lịch sử commit đúng người đóng góp).
-3. Thứ tự merge: **B (platform) → A (data) → C (agent)**, vì mỗi phần sau cần phần trước chạy thật.
-4. Sau mỗi lần merge: `make stop`, xóa volume, `make up`, rồi chạy phần tự kiểm của chặng vừa merge.
-5. Khi đủ 3 phần: tắt mock, `make up` từ máy trống, `make test` **10/10 ba lần liên tiếp** (lưu `evidence/make-test-run{1,2,3}.txt`), quét bí mật.
-6. Mở PR cuối `integration → main`. Merge xong thì gắn tag `submission`.
+Vì B xong sau cùng, thứ tự merge là **A → C → B**. A và C không phải chờ B: khi xong thì mở PR ngay, chạy được trên `compose/core.yml` đã có từ ngày 0.
 
-**Lưu ý về rubric G (cộng tác):** PR của chính B phải do **A hoặc C review**, không tự duyệt. Nên để A và C cùng comment trên PR của nhau, để lịch sử review không dồn hết vào một người.
+1. Ngày 0: B tạo nhánh `integration` từ `main` và bật bảo vệ nhánh (bắt buộc PR, ít nhất 1 review).
+2. **A xong → PR `feat/data` → `integration`.** B review theo checklist bên dưới, chạy `core + data` trên `integration`, kiểm CP2, CP3. Có lỗi thì **comment trên PR để A tự sửa**, không sửa hộ (để lịch sử commit đúng người đóng góp). Đạt thì merge.
+3. **C xong → PR `feat/agent` → `integration`.** B review, chạy `core + agent` với `mcp-stub`, kiểm các case chạy được bằng mock. Đạt thì merge.
+4. **B xong → PR `feat/platform` → `integration`.** PR này do **A hoặc C review** (không tự duyệt). Trước khi mở PR, B rebase `feat/platform` lên `integration` mới nhất để xử lý xung đột trên nhánh của mình.
+5. Sau khi merge platform, B chạy toàn hệ: tắt mock, xóa volume, `make up` từ máy trống, kiểm lại CP1–CP6, rồi `make test` **10/10 ba lần liên tiếp** (lưu `evidence/make-test-run{1,2,3}.txt`), quét bí mật.
+6. Lỗi khi chạy toàn hệ: B ghi lại, giao cho chủ phần sửa trên nhánh của họ và mở PR mới vào `integration` (xem mục "Lỗi khi ghép"). Chỉ phần platform thì B tự sửa.
+7. Đủ 10/10 ba lần: B mở PR cuối `integration → main`, nhờ A hoặc C approve, merge, gắn tag `submission`, nộp link repo.
+
+**Để B không thành nút thắt:** B review PR của A và C trong vòng 1 ngày kể từ khi mở, kể cả khi phần của B chưa xong. Nếu B đang bận, A và C review chéo trước (comment), B chỉ cần duyệt cuối.
+
+**Lưu ý về rubric G (cộng tác):** PR của B phải do **A hoặc C review**, không tự duyệt. Nên để A và C cùng comment trên PR của nhau, để lịch sử review không dồn hết vào một người.
 
 ### Checklist review mỗi PR
 
