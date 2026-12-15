@@ -1,0 +1,38 @@
+# CP2 · Dữ liệu và CDC
+thời điểm: 2026-12-15T10:04:43Z
+
+## 1. Bộ sinh dữ liệu xác định (seed=28)
+lần 1 : ff1dd3a14f80895681444f38a5181fa97c6b2e1c08f0224c86f6fdef8edb7473
+lần 2 : ff1dd3a14f80895681444f38a5181fa97c6b2e1c08f0224c86f6fdef8edb7473
+seed+1: d14b6f12d200f6f2eb3259df258358b1cc02ba8af3064b429dd83df590b5edde
+=> OK: cùng seed cùng checksum, đổi seed thì khác
+
+## 2. Postgres nguồn
+wal_level = logical
+publication: day28_publication (crm.accounts, erp.credit_requests, erp.orders)
+crm.accounts: 200 dòng
+erp.orders: 2000 dòng
+erp.credit_requests: 300 dòng
+replication slot: day28_slot plugin=pgoutput active=true
+
+## 3. Debezium connector
+connector vin-cdc = RUNNING
+task 0 = RUNNING
+mật khẩu trong cấu hình: ${env:CDC_PASSWORD}
+
+## 4. Topic và snapshot
+vin.crm.accounts
+vin.erp.credit_requests
+vin.erp.orders
+vin.crm.accounts: 200 sự kiện (bảng có 200 dòng) OK
+vin.erp.orders: 2000 sự kiện (bảng có 2000 dòng) OK
+vin.erp.credit_requests: 300 sự kiện (bảng có 300 dòng) OK
+
+## 5. Sửa credit_vnd một khách -> sự kiện xuất hiện trong topic
+UPDATE crm.accounts SET credit_vnd=440000000 WHERE id='C-1034' (cũ: 450000000)
+offset 200 -> 201, thấy sự kiện sau 2.0 giây (gồm cả độ trễ gọi docker exec)
+op = u | id = C-1034 | credit_vnd: 450000000 -> 440000000
+source: crm.accounts | lsn = 46077128 | trễ nguồn->Kafka = 494 ms
+đã trả C-1034 về credit_vnd=450000000 (sinh thêm 1 sự kiện update)
+
+=> CP2 OK
