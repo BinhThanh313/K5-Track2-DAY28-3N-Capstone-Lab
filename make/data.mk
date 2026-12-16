@@ -113,3 +113,28 @@ docs-mock-up:
 docs-verify:
 	@mkdir -p evidence
 	set -o pipefail; COMPOSE="$(COMPOSE)" bash services/pipeline/scripts/verify_docs.sh | tee evidence/cp3-qdrant.txt
+
+# ---------------- A8: Prometheus + SLO + Grafana ----------------
+PROM_IMAGE := prom/prometheus:v3.5.0
+.PHONY: obs-check obs-dashboard obs-up obs-reload obs-verify
+
+# Kiểm tĩnh, không cần hệ chạy: cú pháp luật + 7 ca test alert (báo đúng khi hỏng, im khi nhàn rỗi)
+obs-check:
+	docker run --rm -v "$(CURDIR)/infra/prometheus:/w" -w /w/tests --entrypoint promtool $(PROM_IMAGE) check rules ../slo.yaml
+	docker run --rm -v "$(CURDIR)/infra/prometheus:/w" -w /w/tests --entrypoint promtool $(PROM_IMAGE) test rules slo_test.yaml
+
+# Sinh lại infra/grafana/dashboards/day28.json từ build_dashboard.py
+obs-dashboard:
+	$(PYTHON) infra/grafana/build_dashboard.py
+
+obs-up:
+	$(COMPOSE) up -d --wait prometheus grafana
+
+# Nạp lại cấu hình/luật Prometheus sau khi sửa file (không restart)
+obs-reload:
+	curl -fsS -X POST http://127.0.0.1:28106/-/reload && echo "prometheus reloaded"
+
+# CP6: target, luật, Grafana, tắt pipeline -> ScrapeDown firing -> bật lại -> resolved
+obs-verify:
+	@mkdir -p evidence .work
+	set -o pipefail; COMPOSE="$(COMPOSE)" PYTHON="$(PYTHON)" bash infra/prometheus/verify_cp6.sh | tee evidence/cp6-observability.txt

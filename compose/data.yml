@@ -200,6 +200,65 @@ services:
       retries: 10
       start_period: 40s
 
+  # ---------------- Quan sát (A8) ----------------
+  prometheus:                         # scrape 10 target (contracts/metrics.md), luật SLO + alert trong slo.yaml
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --web.enable-lifecycle         # cho phép POST /-/reload sau khi sửa luật
+    volumes:
+      - ../infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../infra/prometheus/slo.yaml:/etc/prometheus/slo.yaml:ro
+      - prometheus-data:/prometheus
+    secrets:                          # thành file /run/secrets/*, không nằm trong cấu hình
+      - {source: qdrant_api_key, mode: 0444}   # Prometheus chạy user nobody: mặc định 0440 root không đọc được
+      - {source: metrics_token, mode: 0444}
+    ports: ["127.0.0.1:28106:9090"]
+    networks: [obs-net]
+    mem_limit: 512m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  grafana:                            # dashboard + datasource tự provision, không cần bấm tay
+    image: grafana/grafana:12.1.1
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/day28.json
+    volumes:
+      - ../infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      prometheus: {condition: service_healthy}
+    ports: ["127.0.0.1:28105:3000"]
+    networks: [obs-net]
+    mem_limit: 512m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+secrets:
+  qdrant_api_key:
+    environment: QDRANT_API_KEY
+  metrics_token:
+    environment: METRICS_TOKEN
+
 volumes:
   kafka-data: {}
   airflow-logs: {}
+  prometheus-data: {}
+  grafana-data: {}
