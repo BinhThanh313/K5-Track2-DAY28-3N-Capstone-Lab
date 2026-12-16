@@ -1,0 +1,35 @@
+networks:
+  agents-net: {}
+  core-net: {}
+  obs-net: {}
+  sandbox-net: {internal: true}
+services:
+  postgres:
+    profiles: [mock]
+    image: postgres:16-alpine
+    networks: [core-net]
+    mem_limit: 256m
+    environment:
+      POSTGRES_USER: agent_state
+      POSTGRES_PASSWORD: ${AGENT_DB_PASSWORD:?}
+      POSTGRES_DB: agent
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD","pg_isready","-U","agent_state","-d","agent"]
+      interval: 3s
+      retries: 12
+  agent-api:
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment: &local
+      LLM_URL: http://scripted:8000/v1
+  research-agent:
+    environment: *local
+  scripted:
+    profiles: [mock]
+    networks: [agents-net]
+    mem_limit: 256m
+    build:
+      context: ..
+      dockerfile: services/agent-api/Dockerfile
+      args: {COMPONENT: mocks/agent/scripted}

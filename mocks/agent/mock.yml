@@ -1,0 +1,23 @@
+services:
+  agent-api:
+    environment: &mock
+      AGENT_MOCK: "1"
+      MCP_URL: http://mcp-stub:8000/mcp
+    depends_on:
+      mcp-stub: {condition: service_healthy}
+  research-agent:
+    environment: *mock
+  mcp-stub:
+    profiles: [mock]
+    networks: [agents-net]
+    mem_limit: 384m
+    build:
+      context: ..
+      dockerfile: services/agent-api/Dockerfile
+      args: {COMPONENT: mocks/agent/mcp-stub}
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?}
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 3s
+      retries: 10
