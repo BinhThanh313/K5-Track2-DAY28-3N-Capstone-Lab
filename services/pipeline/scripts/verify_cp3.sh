@@ -22,6 +22,7 @@ step() { curl -sS -o .work/step.json -w '%{http_code}' -X POST -H "Authorization
 jget() { $PYTHON -c "import json,sys; d=json.load(sys.stdin); print(eval(sys.argv[1], {}, {'d': d}))" "$1"; }
 gold_version() { api /publication | jget 'd["gold_version"]'; }
 fact() { api "/facts/$1" | jget "d.get('$2')"; }
+af() { $COMPOSE exec -T airflow-scheduler airflow "$@" 2>/dev/null; }
 table_rows() { api /tables | jget "[t['rows'] for t in d['tables'] if t['name']=='$1'][0]"; }
 
 # Chạy bronze tới khi thấy sự kiện mới (CDC cần vài giây), rồi các bước còn lại.
@@ -94,16 +95,32 @@ echo
 
 echo "## 2. Hạn mức vượt trần phân khúc -> contract 422, Gold KHÔNG đổi, có quarantine; sửa lại -> công bố"
 CAP=400000000
+nfail() { af dags list-runs -d day28_lakehouse --state failed -o plain | grep -c '^day28' || true; }
+[[ "$DRIVER" == airflow ]] && FAILS0=$(nfail)
 psql "UPDATE crm.accounts SET credit_vnd=$((CAP + 50000000)) WHERE id='$BAD'" >/dev/null
 echo "UPDATE $BAD (sme) credit_vnd $BAD_OLD -> $((CAP + 50000000)) (trần sme = $CAP)"
 run_dag
-[[ "$DRIVER" == airflow ]] && sleep 90
-if [[ "$DRIVER" == manual ]]; then
-    QKEY=$(jget 'd.get("quarantine","").replace("s3://lake/","")' < .work/step.json)
-    QROWS=$($COMPOSE exec -T pipeline python -c "from app import lake; q=lake.get_json('$QKEY'); print(sum(len(v['keys']) for v in q['violations']) if q else 'KHÔNG CÓ')")
-    echo "quarantine: s3://lake/$QKEY -> $QROWS dòng vi phạm"
-    check "có file quarantine cho dòng vi phạm" "[[ '$QROWS' =~ ^[1-9] ]]"
+if [[ "$DRIVER" == airflow ]]; then
+    T=$SECONDS
+    until [[ "$(nfail)" -gt "$FAILS0" ]] || (( SECONDS - T > 180 )); do sleep 5; done
+    echo "  DAG đỏ sau $((SECONDS - T)) giây"
 fi
+if [[ "$DRIVER" == airflow ]]; then
+    # Lượt DAG đỏ gần nhất: contract_check = failed, silver_to_gold/publish = upstream_failed
+    RUN=$(af dags list-runs -d day28_lakehouse --state failed -o plain | grep '^day28' | head -1 | awk '{print $2}')
+    echo "Airflow run đỏ: $RUN"
+    af tasks states-for-dag-run day28_lakehouse "$RUN" -o plain | grep '^day28' | awk '{printf "  %-16s %s\n", $3, $4}'
+    STATES=$(af tasks states-for-dag-run day28_lakehouse "$RUN" -o plain | grep '^day28' | awk '{print $3"="$4}' | tr '\n' ' ')
+    check "contract_check failed, silver_to_gold upstream_failed" "[[ '$STATES' == *contract_check=failed* && '$STATES' == *silver_to_gold=upstream_failed* ]]"
+fi
+QINFO=$($COMPOSE exec -T pipeline python -c "
+from app import lake
+keys=sorted(lake.list_keys('quarantine/contract/'))
+q=lake.get_json(keys[-1]) if keys else None
+print(keys[-1] if keys else '-', sum(len(v['keys']) for v in q['violations']) if q else 0, ','.join(sorted({k for v in q['violations'] for k in v['keys']})) if q else '')")
+read -r QKEY QROWS QIDS <<< "$QINFO"
+echo "quarantine mới nhất: s3://lake/$QKEY -> $QROWS dòng vi phạm ($QIDS)"
+check "có file quarantine chứa đúng khách vi phạm" "[[ '$QIDS' == *$BAD* ]]"
 G2=$(gold_version); F2=$(fact "$BAD" credit_vnd)
 REPORT=$(api /lineage/events?limit=50 | jget '[e["run"]["facets"].get("errorMessage",{}).get("message") for e in d["events"] if e["job"]["name"]=="pipeline.contract" and e["eventType"]=="FAIL"][:1]')
 echo "gold_version vẫn = $G2 ; /facts/$BAD credit_vnd vẫn = $F2 ; lineage FAIL: $REPORT"
