@@ -1,0 +1,11 @@
+# Ghim phiên bản đã kiểm chứng (build 2026-12-15) để build lại cho ra cùng môi trường.
+fastapi==0.168.1
+uvicorn[standard]==0.57.0
+duckdb==1.5.6
+deltalake==1.7.0
+pyarrow==26.0.1
+confluent-kafka==2.16.2
+psycopg[binary]==3.3.10
+prometheus-client==0.26.0
+PyYAML==6.0.5
+httpx==0.29.0

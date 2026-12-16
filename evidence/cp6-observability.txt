@@ -1,0 +1,61 @@
+# CP6 · Prometheus, SLO, Grafana (vai A)
+thời điểm: 2026-12-16T04:24:29Z
+
+## 1. promtool
+  Checking /etc/prometheus/prometheus.yml
+    SUCCESS: 1 rule files found
+   SUCCESS: /etc/prometheus/prometheus.yml is valid prometheus config file syntax
+  
+  Checking /etc/prometheus/slo.yaml
+    SUCCESS: 10 rules found
+  
+
+## 2. Target (scrape mỗi 10s)
+  agent-api       http://agent-api:8000/metrics          down  Get "http://agent-api:8000/metrics": dial tcp: lookup agent-api on 127
+  litellm         http://litellm:4000/metrics/           down  Get "http://litellm:4000/metrics/": dial tcp: lookup litellm on 127.0.
+  mcp-actions     http://mcp-actions:8000/metrics        down  Get "http://mcp-actions:8000/metrics": dial tcp: lookup mcp-actions on
+  mcp-data        http://mcp-data:8000/metrics           down  Get "http://mcp-data:8000/metrics": dial tcp: lookup mcp-data on 127.0
+  mcp-knowledge   http://mcp-knowledge:8000/metrics      down  Get "http://mcp-knowledge:8000/metrics": dial tcp: lookup mcp-knowledg
+  pipeline        http://pipeline:8000/metrics           up    
+  prometheus      http://localhost:9090/metrics          up    
+  qdrant          http://qdrant:6333/metrics             up    
+  research-agent  http://research-agent:8000/metrics     down  Get "http://research-agent:8000/metrics": dial tcp: lookup research-ag
+  sandbox-runner  http://sandbox-runner:8000/metrics     down  Get "http://sandbox-runner:8000/metrics": dial tcp: lookup sandbox-run
+  tổng: 10 target, 3 up
+  (trên nhánh feat/data chỉ có pipeline, qdrant, prometheus; còn lại là service của B/C, up sau tích hợp)
+  => OK: pipeline up
+  => OK: qdrant up
+  => OK: prometheus up
+  => OK: đủ 10 target theo contracts/metrics.md (có 10)
+
+## 3. Luật SLO + alert đã nạp
+  day28-alerts         alerting  AgentAvailabilityLow         inactive
+  day28-alerts         alerting  AgentLatencyHigh             inactive
+  day28-alerts         alerting  PipelineStalled              inactive
+  day28-alerts         alerting  PipelineErrors               inactive
+  day28-alerts         alerting  ScrapeDown                   firing
+  day28-slo-recording  recording day28:agent_chats:increase1h ok
+  day28-slo-recording  recording day28:agent_chats:increase5m ok
+  day28-slo-recording  recording day28:availability_1h        ok
+  day28-slo-recording  recording day28:latency_p95_5m         ok
+  day28-slo-recording  recording day28:litellm_latency_p95_5m ok
+  => OK: 5 alert (AgentAvailabilityLow, AgentLatencyHigh, PipelineStalled, PipelineErrors, ScrapeDown)
+  nhịp tim bronze ok 15 phút: 2.2
+
+## 4. Grafana (provision tự động)
+  datasource Prometheus: OK (Successfully queried the Prometheus API.)
+  dashboard: Day 28 · Tổng quan hệ thống · thư mục Day 28 · 27 panel
+  => OK: datasource Prometheus kết nối được
+  => OK: dashboard >= 12 panel
+
+## 5. Alert chuyển trạng thái: tắt pipeline -> ScrapeDown firing -> bật lại -> resolved
+  trước: ScrapeDown{job=pipeline} = inactive
+  04:24:34 đã tắt pipeline
+  04:25:00 pending sau 28s
+  04:25:57 trạng thái: firing sau 85s
+  => OK: ScrapeDown firing khi pipeline tắt (for: 1m)
+  04:26:00 đã bật lại pipeline
+  04:26:22 trạng thái: inactive sau 25s
+  => OK: ScrapeDown resolved khi pipeline chạy lại
+
+KẾT QUẢ: OK
