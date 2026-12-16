@@ -8,7 +8,7 @@ DATA_SEED ?= 28
 SEED_SQL  := data/out/seed.sql
 DOCS_JSON := data/docs/policies.json
 
-.PHONY: data-gen data-check docs-check data-load data-verify
+.PHONY: data-gen data-check docs-check data-load data-verify data-ready
 
 # A1: sinh dữ liệu nguồn xác định (200 khách, 2000 đơn, 300 yêu cầu)
 data-gen:
@@ -138,3 +138,10 @@ obs-reload:
 obs-verify:
 	@mkdir -p evidence .work
 	set -o pipefail; COMPOSE="$(COMPOSE)" PYTHON="$(PYTHON)" bash infra/prometheus/verify_cp6.sh | tee evidence/cp6-observability.txt
+
+# Máy trống: `make up` xong chưa chắc Gold đã công bố / Qdrant đã có tài liệu (DAG chạy theo lịch).
+# `make test` chờ hai điều kiện đó trước khi chạy acceptance (agent-test là bước test của C).
+data-ready:
+	$(PYTHON) data/wait_ready.py 600
+
+agent-test: data-ready

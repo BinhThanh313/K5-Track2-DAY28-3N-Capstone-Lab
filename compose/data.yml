@@ -12,6 +12,8 @@ x-airflow-env: &airflow-env
   AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
   AIRFLOW__SCHEDULER__MIN_FILE_PROCESS_INTERVAL: "30"
   AIRFLOW__WEBSERVER__WORKERS: "2"                       # tiết kiệm RAM
+  AIRFLOW__WEBSERVER__WEB_SERVER_MASTER_TIMEOUT: "600"   # khởi động lạnh: vLLM nạp model chiếm CPU, gunicorn chậm
+  AIRFLOW__WEBSERVER__WEB_SERVER_WORKER_TIMEOUT: "300"
   AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "false"             # không lộ cấu hình (có mật khẩu DB) trên UI
   PIPELINE_URL: http://pipeline:8000
   PIPELINE_TOKEN: ${PIPELINE_TOKEN:?}
@@ -93,6 +95,22 @@ services:
       retries: 30
       start_period: 30s
 
+  seed-data:                          # chạy 1 lần: sinh seed (DATA_SEED) và nạp vào Postgres, idempotent
+    build:
+      context: ../services/pipeline
+    image: vin-day28/pipeline:dev
+    entrypoint: ["python", "/gen/load_seed.py"]
+    environment:
+      PG_ADMIN_PASSWORD: ${PG_ADMIN_PASSWORD:?}
+      DATA_SEED: ${DATA_SEED:-28}
+    volumes:
+      - ../data/generator:/gen:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+    networks: [core-net]
+    mem_limit: 256m
+    restart: "no"
+
   register-cdc:                       # chạy 1 lần: đăng ký connector rồi thoát mã 0
     image: quay.io/debezium/connect:3.2.0.Final
     entrypoint: ["bash", "/cdc/register.sh"]
@@ -102,6 +120,7 @@ services:
       - ../infra/cdc:/cdc:ro
     depends_on:
       connect: {condition: service_healthy}
+      seed-data: {condition: service_completed_successfully}   # snapshot đầu đã có đủ seed
     networks: [core-net]
     mem_limit: 256m
     restart: "no"
@@ -186,8 +205,8 @@ services:
       test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
       interval: 15s
       timeout: 10s
-      retries: 10
-      start_period: 40s
+      retries: 20
+      start_period: 180s   # khởi động lạnh (cả stack cùng lên) mất ~3 phút
 
   airflow-scheduler:
     <<: *airflow

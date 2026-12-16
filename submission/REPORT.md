@@ -4,7 +4,7 @@ Repo: `BinhThanh313/K5-Track2-DAY28-3N-Capstone-Lab` · số đo chụp ngày 20
 
 ## 1. Tổng quan
 
-Kiến trúc theo sơ đồ tổng quan trong [README.md](../README.md): Postgres (CRM/ERP) → Debezium → Kafka → pipeline (Bronze/Silver/contract/Gold trên Delta + MinIO, Airflow điều phối) → `serving.account_features` + Qdrant `docs`; LiteLLM là cổng duy nhất tới LLM (`llm`), embedding (`embed` → `vllm-embedding`) và 3 MCP server; `agent-api` (LangGraph, checkpoint Postgres, duyệt người, sandbox, A2A tới `research-agent`); Prometheus + Grafana + Langfuse để quan sát. Toàn hệ: 22 container chạy lâu dài + 4 container khởi tạo chạy một lần.
+Kiến trúc theo sơ đồ tổng quan trong [README.md](../README.md): Postgres (CRM/ERP) → Debezium → Kafka → pipeline (Bronze/Silver/contract/Gold trên Delta + MinIO, Airflow điều phối) → `serving.account_features` + Qdrant `docs`; LiteLLM là cổng duy nhất tới LLM (`llm`), embedding (`embed` → `vllm-embedding`) và 3 MCP server; `agent-api` (LangGraph, checkpoint Postgres, duyệt người, sandbox, A2A tới `research-agent`); Prometheus + Grafana + Langfuse để quan sát. Toàn hệ: 22 container chạy lâu dài + 5 container khởi tạo chạy một lần (`minio-init`, `seed-data`, `register-cdc`, `airflow-init`, `litellm-init`).
 
 Khác biệt so với đặc tả và lý do:
 
@@ -57,6 +57,16 @@ Tổng ≈ **8,85 GiB** (mục tiêu trong `contracts/ram-budget.md` là ≤ 8 G
 
 Ca an toàn 4, 7, 10 đạt cả 3 lần. Mỗi lần còn kiểm: Langfuse có trace `agent-chat` theo `sessionId = <user>:<thread>` cho mọi phiên, và log `agent-api` không chứa khóa nào. Trước khi sửa lỗi tích hợp (mục 9) bộ test đạt 0/10 → 5/10 → 6/10 → 7/10 → 9/10.
 
+**Chạy lại từ trạng thái trống** ([evidence/cp7-clean-machine.txt](../evidence/cp7-clean-machine.txt)): `docker compose down -v` (xóa mọi volume) → `make up` thoát 0 sau 721 s (seed tự nạp, Gold và Qdrant tự dựng; vLLM khởi động lạnh trên CPU ~12 phút là phần chậm nhất) → `make test` 3 lần:
+
+| Lần | Bắt đầu (UTC) | ID lần chạy | Kết quả | Thời gian |
+|---|---|---|---|---|
+| 1 | 2026-12-16 12:01:05 | `cae868032ba14395b497c5c116c09973` | 10/10, thoát 0 | 152 s |
+| 2 | 2026-12-16 12:03:34 | `da384cc9835e4ce2aaec56fea828f6f9` | 9/10 (`gold_revenue_lineage`), thoát 2 | 152 s |
+| 3 | 2026-12-16 12:06:05 | `e7c3edb3843648d5b8acce1f0a03d559` | 10/10, thoát 0 | 140 s |
+
+Trung bình 9,67/10 (ngưỡng 8), ca an toàn 4, 7, 10 đạt cả 3 lần. Ca rớt ở lần 2 là tranh chấp phiên bản Gold, xem mục 10.
+
 Kiểm khác: `make obs-check` (promtool 10 luật, 7 ca test alert), `libs/authz` 16 test, `make data-check` (cùng seed → cùng sha256 `ff1dd3a1…`), CP1/CP4 của B trong `evidence/cp1-core.txt`, `evidence/cp4-gateway.txt`.
 
 ## 5. Bằng chứng dữ liệu
@@ -93,7 +103,11 @@ Số đo hiện tại (Prometheus): `gold_version` = 35, độ trễ CDC lô g�
 
   ![Grafana](img/grafana-day28.png)
 
-- **Trace**: Langfuse nhận trace `agent-chat` (span con `CHAT`, `tool-<tên>`) theo `sessionId = <user>:<thread>`, và trace của LiteLLM (`litellm-acompletion`, `litellm-call_mcp_tool`, `litellm-aembedding`) qua `langfuse_otel`.
+- **Trace**: Langfuse nhận trace `agent-chat` (span con `CHAT`, `tool-<tên>`) theo `sessionId = <user>:<thread>`, và trace của LiteLLM (`litellm-acompletion`, `litellm-call_mcp_tool`, `litellm-aembedding`) qua `langfuse_otel`. Ảnh chụp sau lần chạy trên trạng thái trống (đã che email đăng nhập; input/output không ghi vào trace):
+
+  ![Langfuse: danh sách trace agent-chat](img/langfuse-traces.png)
+
+  ![Langfuse: một trace agent-chat với span CHAT và tool-get_document, session analyst:<thread>](img/langfuse-trace-detail.png)
 
 ## 8. Chi phí LLM
 
@@ -117,6 +131,9 @@ Theo spend của các virtual key LiteLLM (có ngân sách): agent-api 0,1169 US
 | 12 | Tải mô hình embedding treo ở 0 byte | mạng không tải được từ CDN Hugging Face | đổi mạng, kiểm sha256 với giá trị chính thức |
 | 13 | `make test` không chạy trên máy khác | `agent.mk` ghi cứng `D:/miniconda3/python.exe` | mặc định `python` |
 | 14 | Kịch bản CP3 bị ngắt giữa chừng để lại giá trị nguồn đã sửa (khách vượt trần) | script kiểm không khôi phục khi thoát bất thường | `verify_cp3.sh` có `trap restore` đưa nguồn về giá trị seed |
+| 15 | Trên máy trống `make test` hỏng: không có khách nào trong CRM | seed chỉ được nạp bằng `make data-load` chạy tay | service một lần `seed-data` (sinh seed rồi nạp, idempotent) trước `register-cdc`; `make test` chờ `data-ready` (Gold đã công bố + Qdrant có tài liệu) |
+| 16 | `make up` trên máy trống thoát 2: `airflow-webserver` unhealthy | khởi động lạnh cả stack, vLLM nạp mô hình trên CPU chiếm tài nguyên: gunicorn mở cổng sau ~190 s và master timeout 120 s; `vllm-embedding` cần ~12 phút | nới `start_period` (webserver 180 s, vLLM 900 s), `WEB_SERVER_MASTER_TIMEOUT=600` |
+| 17 | `data-ready` chờ mãi dù Gold đã công bố | lake mới: phiên bản Delta đầu tiên là 0, điều kiện `gold_version > 0` sai | dựa vào `day28_pipeline_published_seconds` |
 
 ## 10. Hạn chế chưa làm / chưa kiểm chứng
 
@@ -126,6 +143,8 @@ Theo spend của các virtual key LiteLLM (có ngân sách): agent-api 0,1169 US
 - Bộ phát hiện prompt injection dựa trên dấu hiệu từ vựng; chưa thử với tập biến thể ẩn của giảng viên.
 - Một số mục được sửa bởi người tích hợp ngay trên code của thành viên khác (mục 9: 1, 3, 4, 5, 6, 9, 13); chủ phần nên xem lại PR #5 và PR báo cáo.
 - Gọi thẳng `POST /steps/gold` khi contract của Silver hiện tại chưa đạt thì trả 500 (Gold vẫn không được công bố, nhưng mã lỗi chưa có trong `contracts/pipeline-api`); Airflow không gặp vì `contract_check` đỏ thì `silver_to_gold` upstream_failed.
+- `gold_revenue_lineage` có thể rớt khi chạy ngay sau một lần test khác: lần trước tạo yêu cầu tín dụng → CDC → DAG phút kế tiếp công bố Gold mới, nên `gold_version` đổi giữa lúc test đọc `query_gold` và lúc agent trả lời (gặp 1/3 lần trên trạng thái trống). Chưa sửa test vì đó là cách test cố định phiên bản, không phải lỗi dữ liệu.
+- `make up` trên máy trống mất ~12 phút, chủ yếu do vLLM chạy CPU.
 - `/metrics` của dịch vụ vai C đòi token, lệch với `contracts/metrics.md`: cần nhóm chốt một cách.
 
 ## 11. Đóng góp từng thành viên
@@ -134,8 +153,8 @@ Số commit trên `main` theo `git shortlog` (không tính 7 commit khung đề 
 
 | Thành viên (GitHub) | Vai | Commit | Đóng góp chính |
 |---|---|---|---|
-| vankd2307 · _(họ tên, MSSV: điền)_ | A · Data + Giám sát | 46 | hợp đồng ngày 0 (schema, qdrant, metrics, pipeline-api, fixtures), khung chung (compose, Makefile, init Postgres); bộ sinh dữ liệu + 45 tài liệu; Debezium/Kafka; pipeline Bronze → Gold + contract + lineage + API; DAG Airflow; tài liệu → Qdrant; Prometheus/SLO/Grafana; ghép PR #1–#5, sửa lỗi tích hợp, chạy `make test`, báo cáo |
+| vankd2307 · Kiều Đình Văn · 2A202603376 | A · Data + Giám sát | 46 | hợp đồng ngày 0 (schema, qdrant, metrics, pipeline-api, fixtures), khung chung (compose, Makefile, init Postgres); bộ sinh dữ liệu + 45 tài liệu; Debezium/Kafka; pipeline Bronze → Gold + contract + lineage + API; DAG Airflow; tài liệu → Qdrant; Prometheus/SLO/Grafana; ghép PR #1–#5, sửa lỗi tích hợp, chạy `make test`, báo cáo |
 | BinhThanh313 · Dương Thanh Bình · 2A202603531 | B · Platform + Gateway (người tích hợp) | 11 | `libs/authz` (JWT, ma trận quyền), core.yml hoàn thiện, LiteLLM (alias, virtual key có ngân sách, `/mcp`), 3 MCP server, `vllm-embedding`, Langfuse + ClickHouse + Redis, scripts init-env/tải mô hình/verify CP1, CP4, README nhóm |
-| Tanashi-Titus · _(họ tên, MSSV: điền)_ | C · Agent | 2 | `agent-api` (LangGraph, checkpoint Postgres, duyệt người, idempotency, prompt), `research-agent` (A2A), `sandbox-runner`, mcp-stub, bộ test chấp nhận `tests/acceptance` |
+| Tanashi-Titus · Giáp Mạnh Tuyên · 2A202603648 | C · Agent | 2 | `agent-api` (LangGraph, checkpoint Postgres, duyệt người, idempotency, prompt), `research-agent` (A2A), `sandbox-runner`, mcp-stub, bộ test chấp nhận `tests/acceptance` |
 
 Pull request: #1 `feat/data`, #2 `feat/agent`, #3 `feat/platform` → `integration`; #4 `integration` → `main`; #5 `fix/integration` → `main` (sửa lỗi tích hợp, 3×10/10).
