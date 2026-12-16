@@ -1,0 +1,48 @@
+# CP3 · Tài liệu -> Qdrant
+thời điểm: 2026-12-16T04:15:06Z
+embedding: http://embed-stub:8000/v1/embeddings
+
+## 1. Chạy các bước docs_* (lần 2 phải không embed lại)
+  {"step":"docs_bronze","airflow_run_id":"docs__docs_bronze__1797394506","changed":false,"pending":true,"rows":0,"quarantined":0,"seconds":0.059}
+  {"step":"docs_silver","airflow_run_id":"docs__docs_silver__1797394506","changed":false,"rows":45,"seconds":0.136}
+  {"step":"docs_contract","airflow_run_id":"docs__docs_contract__1797394507","changed":true,"ok":true,"checks":7,"report":"s3://lake/contracts/20261216/docs_contract-docs__docs_contract__1797394507.json","seconds":0.124}
+  {"step":"docs_embed","airflow_run_id":"docs__docs_embed__1797394507","changed":true,"embedded":45,"deleted":0,"points":45,"seconds":0.36}
+  lần 2: {"step":"docs_embed","airflow_run_id":"docs__docs_embed__1797394507","changed":false,"embedded":0,"deleted":0,"points":45,"seconds":0.112}
+
+## 2. Qdrant bật API key
+  không có api-key -> HTTP 401
+
+## 3-5. Collection, tìm kiếm ngữ nghĩa, lọc vai trò TRONG truy vấn
+  collection docs: {'size': 384, 'distance': 'Cosine'}, points=45, payload index=['category', 'doc_id', 'min_role'], silver/documents=45
+  => OK: 384 chiều, cosine, 1 point mỗi tài liệu, có index doc_id/category/min_role
+
+  Tìm: "Ai được phê duyệt hạn mức tín dụng?" (vai trò viewer)
+    0.368  DOC-CREDIT-01   [credit/viewer] Điều kiện nâng hạn mức tín dụng
+    0.340  DOC-CREDIT-03   [credit/viewer] Quy trình phê duyệt yêu cầu nâng hạn mức
+    0.339  DOC-CREDIT-05   [credit/viewer] Hạ hạn mức và tạm khóa tín dụng
+    0.274  DOC-VENDOR-04   [vendor/viewer] Yêu cầu bảo mật với nhà cung cấp công nghệ
+  => OK: kết quả đầu là tài liệu tín dụng
+
+  Lọc vai trò (truy vấn mọi tài liệu, limit 100):
+    viewer    thấy 40 tài liệu, min_role ∈ ['viewer']
+  => OK: viewer chỉ thấy min_role ∈ ['viewer']
+    analyst   thấy 43 tài liệu, min_role ∈ ['analyst', 'viewer']
+  => OK: analyst chỉ thấy min_role ∈ ['viewer', 'analyst']
+    admin     thấy 45 tài liệu, min_role ∈ ['admin', 'analyst', 'viewer']
+  => OK: admin chỉ thấy min_role ∈ ['viewer', 'analyst', 'admin']
+    research  thấy 43 tài liệu, min_role ∈ ['analyst', 'viewer']
+  => OK: research chỉ thấy min_role ∈ ['viewer', 'analyst']
+
+  "chấm điểm rủi ro tín dụng nội bộ": viewer -> ['DOC-VENDOR-01', 'DOC-CREDIT-05', 'DOC-VENDOR-04', 'DOC-CREDIT-01', 'DOC-PRIVACY-01']
+  "chấm điểm rủi ro tín dụng nội bộ": analyst -> ['DOC-CREDIT-04', 'DOC-VENDOR-06', 'DOC-VENDOR-01', 'DOC-CREDIT-05', 'DOC-VENDOR-04']
+  => OK: viewer không thấy tài liệu analyst nào; analyst thấy
+
+  get_document (scroll theo doc_id + min_role): tài liệu analyst với vai trò viewer
+    viewer  DOC-CREDIT-04: 0 point (-> 'không tìm thấy')
+    analyst DOC-CREDIT-04: 1 point
+  => OK: viewer không lấy được tài liệu analyst bằng mã
+
+=> Qdrant OK
+
+Ghi chú: embed-stub là feature hashing theo từ (không phải mô hình ngữ nghĩa). Mục tìm kiếm
+cần chạy lại với vllm-embedding thật của vai B sau khi tích hợp (chỉ đổi EMBED_URL).
