@@ -14,6 +14,7 @@ from typing import Any
 import duckdb
 
 from .. import lake
+from . import progress
 from .bronze import BRONZE
 
 # bảng Silver -> (topic, danh sách (cột, kiểu DuckDB))
@@ -53,7 +54,9 @@ ORDER BY key_id
 
 
 def run(airflow_run_id: str) -> dict[str, Any]:
-    bronze = lake.read(BRONZE, columns=["topic", "offset_id", "key_id", "op", "after_json"])
+    bronze_version = lake.version(BRONZE)
+    bronze = lake.read(BRONZE, version=bronze_version,
+                       columns=["topic", "offset_id", "key_id", "op", "after_json"])
     if bronze is None:
         return {"changed": False, "rows": 0, "_outputs": [], "message": "bronze chưa có dữ liệu"}
     con = duckdb.connect()
@@ -66,4 +69,5 @@ def run(airflow_run_id: str) -> dict[str, Any]:
         total += data.num_rows
         outputs.append((f"silver/{name}", ver, data.num_rows))
     con.close()
+    progress.record_silver(bronze_version)
     return {"changed": changed_any, "rows": total, "_outputs": outputs}

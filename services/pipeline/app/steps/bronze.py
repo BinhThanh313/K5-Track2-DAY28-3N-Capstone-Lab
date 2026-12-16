@@ -156,8 +156,11 @@ def run(airflow_run_id: str) -> dict[str, Any]:
         newest = max((r["source_ms"] for r in rows if r["source_ms"] is not None), default=None)
         if newest is not None:
             metrics.cdc_delay_seconds.set(max(0.0, (now_ms - newest) / 1000))
+    from .progress import downstream_pending
     return {
         "changed": bool(rows),
+        # DAG chạy tiếp khi có sự kiện mới HOẶC các bước sau chưa bắt kịp (xem progress.py)
+        "pending": bool(rows) or downstream_pending(),
         "rows": len(rows),
         "quarantined": len(bad),
         "_outputs": [("bronze/cdc", lake.version(BRONZE), len(rows))] if rows else [],

@@ -13,7 +13,8 @@ from typing import Any
 import duckdb
 
 from .. import lake
-from .contract import passed_for_current_silver
+from . import progress
+from .contract import passed_for_current_silver, silver_versions
 
 SOURCE_TABLES = ["accounts", "orders", "credit_requests"]
 
@@ -71,6 +72,7 @@ def run(airflow_run_id: str) -> dict[str, Any]:
 
     changed_f, ver_f = lake.overwrite_if_changed("gold/account_facts", facts, sort_by="account_id")
     changed_r, ver_r = lake.overwrite_if_changed("gold/region_summary", regions, sort_by="region")
+    progress.record_gold(silver_versions(SOURCE_TABLES))
     return {
         "changed": changed_f or changed_r,
         "rows": facts.num_rows,
