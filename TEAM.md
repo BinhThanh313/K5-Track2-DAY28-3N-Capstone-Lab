@@ -2,7 +2,9 @@
 
 | Họ tên | MSSV | GitHub | Vai chính | Vai phụ |
 |---|---|---|---|---|
-| Dương Thanh Bình | 2A202603531 | BinhThanh313 | | |
+| Kiều Đình Văn | 2A202603376 | vankd2307 | A · Data + Giám sát | |
+| Dương Thanh Bình | 2A202603531 | BinhThanh313 | B · Platform + Gateway (tích hợp) | |
+| Giáp Mạnh Tuyên | 2A202603648 | Tanashi-Titus | C · Agent | |
 
 Vai gợi ý (nhóm 3 người gộp bớt, nhóm 6 người tách riêng):
 - **Platform**: compose, mạng, volume, healthcheck, `make up`, secret/env.

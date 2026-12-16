@@ -395,7 +395,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (step, outcome) (increase(day28_pipeline_steps_total[1m]))",
+          "expr": "sum by (step, outcome) (increase(day28_pipeline_steps_total[1m])) > 0",
           "legendFormat": "{{step}} {{outcome}}"
         }
       ],
@@ -1032,7 +1032,7 @@
     },
     {
       "id": 26,
-      "type": "barchart",
+      "type": "bargauge",
       "title": "Tool calls theo tên (1 giờ)",
       "description": "",
       "datasource": {
@@ -1052,10 +1052,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (tool) (increase(day28_agent_tool_calls_total[1h]))",
+          "expr": "sort_desc(sum by (tool) (increase(day28_agent_tool_calls_total[1h])))",
           "legendFormat": "{{tool}}",
-          "instant": true,
-          "format": "table"
+          "instant": true
         }
       ],
       "fieldConfig": {
@@ -1064,18 +1063,15 @@
       },
       "options": {
         "orientation": "horizontal",
-        "xField": "tool"
-      },
-      "transformations": [
-        {
-          "id": "reduce",
-          "options": {
-            "reducers": [
-              "lastNotNull"
-            ]
-          }
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
         }
-      ]
+      }
     },
     {
       "id": 27,

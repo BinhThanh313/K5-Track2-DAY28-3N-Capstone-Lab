@@ -79,7 +79,7 @@ row("Pipeline dữ liệu", 16)
 panel("timeseries", "Độ trễ CDC (nguồn → bronze)", [("day28_pipeline_cdc_delay_seconds", "cdc delay")],
       0, 17, w=8, unit="s", desc="now - source.ts_ms của lô gần nhất")
 panel("timeseries", "Bước pipeline theo kết quả (lần/phút)",
-      [("sum by (step, outcome) (increase(day28_pipeline_steps_total[1m]))", "{{step}} {{outcome}}")],
+      [("sum by (step, outcome) (increase(day28_pipeline_steps_total[1m])) > 0", "{{step}} {{outcome}}")],
       8, 17, w=8)
 panel("timeseries", "p95 thời gian mỗi bước",
       [("histogram_quantile(0.95, sum by (le, step) (rate(day28_pipeline_step_seconds_bucket[5m])))",
@@ -120,11 +120,11 @@ panel("timeseries", "Lỗi gọi nhà cung cấp LLM (5 phút)",
 
 # ---------------- Công cụ, sandbox, A2A ----------------
 row("Công cụ, sandbox, A2A", 51)
-panel("barchart", "Tool calls theo tên (1 giờ)",
-      [("sum by (tool) (increase(day28_agent_tool_calls_total[1h]))", "{{tool}}")], 0, 52, w=8,
-      options={"orientation": "horizontal", "xField": "tool"})
-panels[-1]["targets"][0].update({"instant": True, "format": "table"})
-panels[-1]["transformations"] = [{"id": "reduce", "options": {"reducers": ["lastNotNull"]}}]
+panel("bargauge", "Tool calls theo tên (1 giờ)",
+      [("sort_desc(sum by (tool) (increase(day28_agent_tool_calls_total[1h])))", "{{tool}}")], 0, 52, w=8,
+      options={"orientation": "horizontal", "displayMode": "basic", "showUnfilled": True,
+               "reduceOptions": {"calcs": ["lastNotNull"], "values": False}})
+panels[-1]["targets"][0].update({"instant": True})
 panel("timeseries", "Tool bị từ chối theo vai trò (1 giờ)",
       [("sum by (role, tool) (increase(day28_agent_tool_denied_total[1h]))", "agent {{role}} {{tool}}"),
        ("sum by (role, tool) (increase(day28_mcp_tool_denied_total[1h]))", "mcp {{role}} {{tool}}")],

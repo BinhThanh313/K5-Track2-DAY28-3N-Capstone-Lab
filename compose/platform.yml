@@ -94,7 +94,7 @@ services:
       interval: 15s
       timeout: 5s
       retries: 20
-      start_period: 120s
+      start_period: 900s   # khởi động lạnh trên CPU (nạp + warm-up) có thể ~12 phút
 
   # ---------------------------------------------------------------- MCP servers
   mcp-data:

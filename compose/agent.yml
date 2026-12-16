@@ -57,7 +57,7 @@ services:
     read_only: true
     security_opt: ["no-new-privileges:true"]
     volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
-    networks: [sandbox-net]
+    networks: [sandbox-net, obs-net]   # obs-net: Prometheus scrape /metrics (sandbox con vẫn network_mode=none)
     environment:
       SANDBOX_TOKEN: ${SANDBOX_TOKEN:?}
       METRICS_TOKEN: ${METRICS_TOKEN:?}
