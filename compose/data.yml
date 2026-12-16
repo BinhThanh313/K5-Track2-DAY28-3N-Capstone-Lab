@@ -132,6 +132,8 @@ services:
       postgres: {condition: service_healthy}
       minio-init: {condition: service_completed_successfully}
       qdrant: {condition: service_healthy}
+      # pipeline đọc topic do connector tạo; đồng thời giúp `up --wait` coi register-cdc (thoát 0) là thành công
+      register-cdc: {condition: service_completed_successfully}
     ports:
       - "127.0.0.1:28116:8000"
     networks: [core-net, agents-net, obs-net]
