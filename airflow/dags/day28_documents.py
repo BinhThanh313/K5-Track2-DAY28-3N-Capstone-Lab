@@ -15,7 +15,9 @@ from day28_client import call_step
 
 
 def docs_changed(**context) -> bool:
-    return bool(call_step("docs_bronze", **context).get("changed"))
+    """Chạy tiếp khi tài liệu đổi hoặc các bước sau chưa bắt kịp (vd. Qdrant chưa nạp bản hiện tại)."""
+    result = call_step("docs_bronze", **context)
+    return bool(result.get("changed") or result.get("pending"))
 
 
 default_args = {

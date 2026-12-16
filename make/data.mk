@@ -73,7 +73,7 @@ pipeline-run:
 	@for s in bronze silver contract gold publish; do $(MAKE) --no-print-directory pipeline-step STEP=$$s; done
 
 docs-run:
-	@for s in docs_bronze docs_silver docs_contract; do $(MAKE) --no-print-directory pipeline-step STEP=$$s; done
+	@for s in docs_bronze docs_silver docs_contract docs_embed; do $(MAKE) --no-print-directory pipeline-step STEP=$$s; done
 
 # make pipeline-get P=/facts/C-1001
 pipeline-get:
@@ -101,3 +101,15 @@ airflow-down:
 
 airflow-runs:
 	@$(COMPOSE) exec -T airflow-scheduler airflow dags list-runs -d day28_lakehouse -o plain 2>/dev/null | grep '^day28' | head -10
+
+# A7: tài liệu -> Qdrant. Khi chưa có vllm-embedding của B: dùng embed-stub (profile mock).
+EMBED_STUB_URL := http://embed-stub:8000/v1/embeddings
+.PHONY: docs-mock-up docs-verify
+docs-mock-up:
+	$(COMPOSE) --profile mock up -d --build --wait embed-stub qdrant
+	EMBED_URL=$(EMBED_STUB_URL) $(COMPOSE) up -d --build --wait pipeline
+
+# Tự kiểm Qdrant (CP3 mục 5 + lọc vai trò) -> evidence/cp3-qdrant.txt
+docs-verify:
+	@mkdir -p evidence
+	set -o pipefail; COMPOSE="$(COMPOSE)" bash services/pipeline/scripts/verify_docs.sh | tee evidence/cp3-qdrant.txt

@@ -120,6 +120,8 @@ services:
       SERVING_DSN: postgresql://ingest:${INGEST_DB_PASSWORD:?}@postgres:5432/capstone
       DOCS_PATH: /data/docs/policies.json
       LITELLM_URL: ${LITELLM_URL:-http://litellm:4000}
+      # Hệ thật: alias `embed` qua LiteLLM. Phát triển: make docs-mock-up trỏ sang embed-stub.
+      EMBED_URL: ${EMBED_URL:-http://litellm:4000/v1/embeddings}
       PIPELINE_LITELLM_KEY: ${PIPELINE_LITELLM_KEY:-}
       QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
       QDRANT_API_KEY: ${QDRANT_API_KEY:?}
@@ -129,6 +131,7 @@ services:
       kafka: {condition: service_healthy}
       postgres: {condition: service_healthy}
       minio-init: {condition: service_completed_successfully}
+      qdrant: {condition: service_healthy}
     ports:
       - "127.0.0.1:28116:8000"
     networks: [core-net, agents-net, obs-net]
@@ -140,6 +143,19 @@ services:
       timeout: 5s
       retries: 6
       start_period: 15s
+
+  embed-stub:                         # MOCK thay vllm-embedding khi phát triển (profile mock, không bật trong make up)
+    profiles: [mock]
+    build:
+      context: ../mocks/data/embed-stub
+    image: vin-day28/embed-stub:dev
+    networks: [core-net]
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   # ---------------- Airflow (LocalExecutor, metadata trong Postgres db `airflow`) ----------------
   airflow-init:                       # chạy 1 lần: migrate DB + tạo user admin (idempotent)
