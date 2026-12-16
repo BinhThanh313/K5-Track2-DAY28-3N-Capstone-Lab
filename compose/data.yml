@@ -3,6 +3,30 @@
 # Các giai đoạn sau thêm: pipeline, airflow, prometheus, grafana, embed-stub (profile mock).
 # Đường dẫn tương đối tính từ thư mục compose/. Network khai báo trong docker-compose.yml.
 
+x-airflow-env: &airflow-env
+  AIRFLOW__CORE__EXECUTOR: LocalExecutor
+  AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD:?}@postgres:5432/airflow
+  AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+  AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"   # DAG chạy ngay sau make up
+  AIRFLOW__CORE__PARALLELISM: "4"
+  AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+  AIRFLOW__SCHEDULER__MIN_FILE_PROCESS_INTERVAL: "30"
+  AIRFLOW__WEBSERVER__WORKERS: "2"                       # tiết kiệm RAM
+  AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "false"             # không lộ cấu hình (có mật khẩu DB) trên UI
+  PIPELINE_URL: http://pipeline:8000
+  PIPELINE_TOKEN: ${PIPELINE_TOKEN:?}
+
+x-airflow: &airflow
+  image: apache/airflow:2.11.1-python3.11
+  user: "50000:0"
+  environment: *airflow-env
+  volumes:
+    - ../airflow/dags:/opt/airflow/dags:ro
+    - airflow-logs:/opt/airflow/logs                     # webserver đọc log task trực tiếp từ volume chung
+  networks: [core-net, obs-net]
+  mem_limit: 1200m
+  restart: unless-stopped
+
 services:
   kafka:
     image: apache/kafka:3.9.1
@@ -117,5 +141,49 @@ services:
       retries: 6
       start_period: 15s
 
+  # ---------------- Airflow (LocalExecutor, metadata trong Postgres db `airflow`) ----------------
+  airflow-init:                       # chạy 1 lần: migrate DB + tạo user admin (idempotent)
+    <<: *airflow
+    command: version
+    environment:
+      <<: *airflow-env
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: admin
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?}
+    depends_on:
+      postgres: {condition: service_healthy}
+    mem_limit: 768m
+    restart: "no"
+
+  airflow-webserver:
+    <<: *airflow
+    command: webserver
+    mem_limit: 1536m                  # gunicorn 2 worker: đo ~0,9 GiB khi chạy
+    ports:
+      - "127.0.0.1:28102:8080"
+    depends_on:
+      airflow-init: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 40s
+
+  airflow-scheduler:
+    <<: *airflow
+    command: scheduler
+    depends_on:
+      airflow-init: {condition: service_completed_successfully}
+      pipeline: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8974/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 40s
+
 volumes:
   kafka-data: {}
+  airflow-logs: {}

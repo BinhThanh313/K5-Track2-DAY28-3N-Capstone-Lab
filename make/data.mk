@@ -89,3 +89,15 @@ DRIVER ?= manual
 pipeline-verify:
 	@mkdir -p evidence
 	set -o pipefail; COMPOSE="$(COMPOSE)" PYTHON="$(PYTHON)" DRIVER=$(DRIVER) bash services/pipeline/scripts/verify_cp3.sh | tee evidence/cp3-lakehouse.txt
+
+# A6: Airflow (UI http://127.0.0.1:28102, user admin, mật khẩu AIRFLOW_ADMIN_PASSWORD trong .env)
+AIRFLOW_SERVICES := airflow-init airflow-webserver airflow-scheduler
+.PHONY: airflow-up airflow-down airflow-runs
+airflow-up:
+	$(COMPOSE) up -d --wait $(AIRFLOW_SERVICES)
+
+airflow-down:
+	$(COMPOSE) stop airflow-webserver airflow-scheduler
+
+airflow-runs:
+	@$(COMPOSE) exec -T airflow-scheduler airflow dags list-runs -d day28_lakehouse -o plain 2>/dev/null | grep '^day28' | head -10
