@@ -16,12 +16,14 @@ import urllib.request
 BASE = os.environ.get("LITELLM_URL", "http://litellm:4000").rstrip("/")
 MASTER = os.environ["LITELLM_MASTER_KEY"]
 
-# (biến môi trường, alias, ngân sách USD, model được dùng)
+# (biến môi trường, alias, ngân sách USD, model được dùng, MCP server được dùng qua /mcp)
+# LiteLLM từ chối /mcp (403 "The key has no MCP servers granted") với virtual key chưa được cấp server,
+# nên cấp theo quyền tối thiểu: agent-api cần cả 3, research-agent chỉ đọc tài liệu.
 KEYS = [
-    ("AGENT_LITELLM_KEY", "agent-api", 1.0, ["llm", "embed"]),
-    ("RESEARCH_LITELLM_KEY", "research-agent", 0.5, ["llm", "embed"]),
-    ("PIPELINE_LITELLM_KEY", "pipeline", 0.1, ["embed"]),
-    ("MCP_LITELLM_KEY", "mcp-knowledge", 0.1, ["embed"]),
+    ("AGENT_LITELLM_KEY", "agent-api", 1.0, ["llm", "embed"], ["mcp_data", "mcp_knowledge", "mcp_actions"]),
+    ("RESEARCH_LITELLM_KEY", "research-agent", 0.5, ["llm", "embed"], ["mcp_knowledge"]),
+    ("PIPELINE_LITELLM_KEY", "pipeline", 0.1, ["embed"], []),
+    ("MCP_LITELLM_KEY", "mcp-knowledge", 0.1, ["embed"], []),
 ]
 
 
@@ -49,13 +51,14 @@ def main() -> int:
             break
         time.sleep(2)
     failed = 0
-    for env, alias, budget, models in KEYS:
+    for env, alias, budget, models, mcp_servers in KEYS:
         key = os.environ.get(env, "")
         if not key.startswith("sk-"):
             print(f"[litellm-init] {env}: thiếu hoặc không bắt đầu bằng sk- -> bỏ qua", file=sys.stderr)
             failed += 1
             continue
         body = {"key": key, "key_alias": alias, "max_budget": budget, "models": models,
+                "object_permission": {"mcp_servers": mcp_servers},
                 "metadata": {"service": alias, "managed_by": "litellm-init"}}
         status, _ = call("GET", f"/key/info?key={key}")
         if status == 200:
@@ -65,7 +68,7 @@ def main() -> int:
             status, resp = call("POST", "/key/generate", body)
             action = "tạo"
         if status == 200:
-            print(f"[litellm-init] {action} key {alias}: max_budget={budget} USD, models={models}")
+            print(f"[litellm-init] {action} key {alias}: max_budget={budget} USD, models={models}, mcp={mcp_servers}")
         else:
             print(f"[litellm-init] LỖI {action} key {alias}: HTTP {status} {str(resp)[:200]}", file=sys.stderr)
             failed += 1

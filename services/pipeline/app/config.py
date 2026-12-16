@@ -47,6 +47,9 @@ EMBED_API_KEY = os.environ.get("PIPELINE_LITELLM_KEY", "")   # virtual key của
 EMBED_MODEL = env("EMBED_MODEL", "embed")
 EMBED_DIM = int(env("EMBED_DIM", "384"))
 EMBED_BATCH = int(env("EMBED_BATCH", "16"))
+# Danh tính bộ embed: vector của hai bộ embed khác nhau không so được với nhau, nên đổi bộ embed
+# (vd. embed-stub khi phát triển -> vllm thật khi tích hợp) thì phải embed lại toàn bộ tài liệu.
+EMBEDDER = f"{EMBED_MODEL}@{EMBED_URL}"
 
 # Qdrant (contracts/qdrant.md)
 QDRANT_URL = env("QDRANT_URL", "http://qdrant:6333")

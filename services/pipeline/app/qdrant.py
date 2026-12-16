@@ -47,18 +47,19 @@ def ensure_collection() -> None:
 
 
 def existing_points() -> dict[str, dict[str, Any]]:
-    """doc_id -> {id, revision} của mọi point đang có (scroll theo trang)."""
+    """doc_id -> {id, revision, embedder} của mọi point đang có (scroll theo trang)."""
     out: dict[str, dict[str, Any]] = {}
     offset = None
     with _client() as c:
         while True:
-            body: dict[str, Any] = {"limit": 256, "with_payload": ["doc_id", "revision"], "with_vector": False}
+            body: dict[str, Any] = {"limit": 256, "with_payload": ["doc_id", "revision", "embedder"], "with_vector": False}
             if offset is not None:
                 body["offset"] = offset
             res = _ok(c.post(f"/collections/{config.QDRANT_COLLECTION}/points/scroll", json=body))
             for p in res["points"]:
                 payload = p.get("payload") or {}
-                out[payload.get("doc_id", "")] = {"id": p["id"], "revision": payload.get("revision")}
+                out[payload.get("doc_id", "")] = {"id": p["id"], "revision": payload.get("revision"),
+                                                  "embedder": payload.get("embedder")}
             offset = res.get("next_page_offset")
             if offset is None:
                 return out

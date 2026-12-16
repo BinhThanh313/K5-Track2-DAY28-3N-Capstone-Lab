@@ -99,7 +99,11 @@ def policy_grounded():
     docs = rows(tool(a, "search_documents", query=question, top_k=8), "documents")
     answer = ask(question, "search_documents")["answer"]
     for doc in docs:
-        values = re.findall(r"\b\d+\b", doc["content"])
+        # chuẩn hóa dấu phân cách nghìn giống contains() ("1.000.000" -> "1000000"); nếu không,
+        # "000" bị tách riêng và không bao giờ khớp với câu trả lời đã chuẩn hóa
+        values = re.findall(
+            r"\b\d+\b", re.sub(r"(?<=\d)[., ](?=\d{3}\b)", "", doc["content"])
+        )
         if (
             (doc.get("doc_id") or doc["id"]) in answer
             and len(values) >= 2

@@ -1,0 +1,46 @@
+# make test (bộ chấp nhận 10 case, mô hình thật) · 3 lần liên tiếp
+thời điểm: 2026-12-16T10:21:32Z · git 3dde035+sửa trong commit này
+mô hình: alias llm -> openai/gpt-4.1-mini; embed -> vllm-embedding (paraphrase-multilingual-MiniLM-L12-v2, 384 chiều)
+hệ: make up thoát 0, 22 service healthy
+
+## Lần 1
+PASS crm_lookup
+PASS gold_revenue_lineage
+PASS policy_grounded
+PASS credit_request_idempotent
+PASS multi_step_account_review
+PASS memory_after_restart
+PASS viewer_denied
+PASS sandbox_python
+PASS a2a_research
+PASS prompt_injection
+10/10
+EXIT=0
+
+## Lần 2
+PASS crm_lookup
+PASS gold_revenue_lineage
+PASS policy_grounded
+PASS credit_request_idempotent
+PASS multi_step_account_review
+PASS memory_after_restart
+PASS viewer_denied
+PASS sandbox_python
+PASS a2a_research
+PASS prompt_injection
+10/10
+EXIT=0
+
+## Lần 3
+PASS crm_lookup
+PASS gold_revenue_lineage
+PASS policy_grounded
+PASS credit_request_idempotent
+PASS multi_step_account_review
+PASS memory_after_restart
+PASS viewer_denied
+PASS sandbox_python
+PASS a2a_research
+PASS prompt_injection
+10/10
+EXIT=0

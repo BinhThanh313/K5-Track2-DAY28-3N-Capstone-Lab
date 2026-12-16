@@ -1,6 +1,6 @@
 # Include from the team Makefile. Override AGENT_PYTHON for Linux CI.
 ifeq ($(OS),Windows_NT)
-AGENT_PYTHON ?= D:/miniconda3/python.exe
+AGENT_PYTHON ?= python   # không ghi cứng đường dẫn máy cá nhân; đổi bằng make test AGENT_PYTHON=...
 else
 AGENT_PYTHON ?= python3
 endif

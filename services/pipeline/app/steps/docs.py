@@ -131,7 +131,8 @@ def docs_pending() -> bool:
         return True
     if passed_for_current_silver("docs_contract", ["documents"]):
         e = lake.get_json(DOCS_EMBED_STATE)
-        return not e or e.get("silver_version") != lake.version(SILVER_DOCS)
+        return (not e or e.get("silver_version") != lake.version(SILVER_DOCS)
+                or e.get("embedder") != config.EMBEDDER)       # đổi bộ embed -> phải nạp lại
     return False
 
 
@@ -139,7 +140,7 @@ def run_embed(airflow_run_id: str) -> dict[str, Any]:
     """silver/documents -> Qdrant `docs` (contracts/qdrant.md).
 
     1. Tạo collection (384 chiều, cosine) + payload index doc_id/category/min_role nếu chưa có.
-    2. Chỉ embed tài liệu mới hoặc đổi revision (theo lô 16); kiểm 384 chiều, sai thì lỗi trước khi ghi.
+    2. Chỉ embed tài liệu mới, đổi revision hoặc đổi bộ embed (theo lô 16); kiểm 384 chiều, sai thì lỗi trước khi ghi.
     3. Upsert point id = uuid5(doc_id); xóa point có doc_id không còn trong Silver.
     4. Gauge day28_pipeline_docs_indexed = số point.
     """
@@ -152,7 +153,10 @@ def run_embed(airflow_run_id: str) -> dict[str, Any]:
 
     qdrant.ensure_collection()
     existing = qdrant.existing_points()
-    todo = [d for d in docs if existing.get(d["doc_id"], {}).get("revision") != d["revision"]]
+    # embed lại khi nội dung đổi HOẶC point được embed bằng bộ embed khác (vector không cùng không gian)
+    todo = [d for d in docs
+            if (existing.get(d["doc_id"], {}).get("revision"), existing.get(d["doc_id"], {}).get("embedder"))
+            != (d["revision"], config.EMBEDDER)]
     vectors = qdrant.embed([f"{d['title']}\n\n{d['content']}" for d in todo]) if todo else []
 
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -160,7 +164,7 @@ def run_embed(airflow_run_id: str) -> dict[str, Any]:
         "id": qdrant.point_id(d["doc_id"]),
         "vector": v,
         "payload": {k: d[k] for k in ("doc_id", "title", "category", "min_role", "content", "revision")}
-                   | {"indexed_at": now},
+                   | {"indexed_at": now, "embedder": config.EMBEDDER},
     } for d, v in zip(todo, vectors)])
     keep = {d["doc_id"] for d in docs}
     stale = [p["id"] for doc_id, p in existing.items() if doc_id not in keep]
@@ -168,6 +172,7 @@ def run_embed(airflow_run_id: str) -> dict[str, Any]:
 
     n = qdrant.count()
     metrics.docs_indexed.set(n)
-    lake.put_json(DOCS_EMBED_STATE, {"silver_version": silver_v, "points": n, "indexed_at": now})
+    lake.put_json(DOCS_EMBED_STATE, {"silver_version": silver_v, "points": n, "indexed_at": now,
+                                      "embedder": config.EMBEDDER})
     return {"changed": bool(todo or stale), "embedded": len(todo), "deleted": len(stale), "points": n,
             "_outputs": [(f"qdrant://{config.QDRANT_COLLECTION}", silver_v, n)]}
