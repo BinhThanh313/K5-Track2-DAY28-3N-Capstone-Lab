@@ -44,6 +44,9 @@ def _startup() -> None:
     # Gauge sống lại từ lakehouse sau khi restart (không giữ trạng thái trong container)
     try:
         publish.refresh_gauges(publish.manifest())
+        state = lake.get_json(docs.DOCS_EMBED_STATE)
+        if state:
+            metrics.docs_indexed.set(state.get("points", 0))
     except Exception:  # MinIO chưa sẵn sàng: gauge cập nhật ở lần publish sau
         pass
 
