@@ -1,0 +1,10 @@
+# Grafana tự nạp mọi dashboard JSON trong /var/lib/grafana/dashboards (vai A).
+apiVersion: 1
+providers:
+  - name: day28
+    folder: Day 28
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards
