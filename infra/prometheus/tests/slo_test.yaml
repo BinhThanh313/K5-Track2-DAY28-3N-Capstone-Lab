@@ -1,0 +1,131 @@
+# infra/prometheus/tests/slo_test.yaml · kiểm SLO/alert bằng promtool (không cần hệ chạy).
+#   make obs-test  ->  promtool test rules tests/slo_test.yaml
+# Mỗi ca chứng minh: báo đúng khi hỏng, và KHÔNG báo khi nhàn rỗi.
+rule_files:
+  - ../slo.yaml
+evaluation_interval: 30s
+
+tests:
+  # 1) Nhàn rỗi: không chat nào, pipeline có nhịp tim đều -> không alert nào.
+  - name: nhan-roi-khong-bao-sai
+    interval: 1m
+    input_series:
+      - series: 'day28_pipeline_steps_total{step="bronze",outcome="ok"}'
+        values: '0+1x30'
+      - series: 'up{job="pipeline",instance="pipeline:8000"}'
+        values: '1x30'
+    alert_rule_test:
+      - {eval_time: 25m, alertname: PipelineStalled, exp_alerts: []}
+      - {eval_time: 25m, alertname: AgentAvailabilityLow, exp_alerts: []}
+      - {eval_time: 25m, alertname: AgentLatencyHigh, exp_alerts: []}
+      - {eval_time: 25m, alertname: ScrapeDown, exp_alerts: []}
+
+  # 2) Nhịp tim dừng ở phút 10 -> sau 15 phút + for 5m thì PipelineStalled firing (~phút 30).
+  - name: pipeline-ngung-nhip-tim
+    interval: 1m
+    input_series:
+      - series: 'day28_pipeline_steps_total{step="bronze",outcome="ok"}'
+        values: '0+1x10 10x30'
+    alert_rule_test:
+      - {eval_time: 28m, alertname: PipelineStalled, exp_alerts: []}
+      - eval_time: 32m
+        alertname: PipelineStalled
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: "Pipeline không có nhịp tim bronze trong 15 phút"
+              description: "Kiểm tra Airflow scheduler, service pipeline, Kafka/Debezium (xem DOC-OPS-03)."
+
+  # 3) Chưa từng có series (pipeline chưa chạy) -> absent() vẫn bắt được.
+  - name: pipeline-chua-tung-chay
+    interval: 1m
+    input_series:
+      - series: 'up{job="pipeline",instance="pipeline:8000"}'
+        values: '1x10'
+    alert_rule_test:
+      - {eval_time: 3m, alertname: PipelineStalled, exp_alerts: []}   # mới pending, chưa firing
+      - eval_time: 7m
+        alertname: PipelineStalled
+        exp_alerts:
+          - exp_labels: {severity: page, step: bronze, outcome: ok}   # absent() giữ nhãn của selector
+            exp_annotations:
+              summary: "Pipeline không có nhịp tim bronze trong 15 phút"
+              description: "Kiểm tra Airflow scheduler, service pipeline, Kafka/Debezium (xem DOC-OPS-03)."
+
+  # 4) Target down 2 phút -> ScrapeDown; lên lại -> hết.
+  - name: scrape-down
+    interval: 30s
+    input_series:
+      - series: 'up{job="pipeline",instance="pipeline:8000"}'
+        values: '1 1 0 0 0 0 0 1 1 1'
+    alert_rule_test:
+      - {eval_time: 1m, alertname: ScrapeDown, exp_alerts: []}
+      - eval_time: 3m
+        alertname: ScrapeDown
+        exp_alerts:
+          - exp_labels: {severity: page, job: pipeline, instance: "pipeline:8000"}
+            exp_annotations:
+              summary: "Không scrape được pipeline (pipeline:8000)"
+              description: "Target pipeline down hoặc /metrics lỗi trong 1 phút."
+      - {eval_time: 4m30s, alertname: ScrapeDown, exp_alerts: []}
+
+  # 5) Contract fail -> PipelineErrors.
+  - name: contract-failed
+    interval: 1m
+    input_series:
+      - series: 'day28_pipeline_steps_total{step="contract",outcome="contract_failed"}'
+        values: '0 0 0 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: PipelineErrors
+        exp_alerts:
+          - exp_labels: {severity: ticket, step: contract, outcome: contract_failed}
+            exp_annotations:
+              summary: "Bước contract có kết quả contract_failed trong 10 phút"
+              description: "contract_failed: xem báo cáo contracts/ và quarantine/ trên MinIO; error: xem log pipeline/Airflow."
+
+  # 6) Agent: 20 lượt/giờ, 50% lỗi -> AvailabilityLow; p95 lớn -> LatencyHigh.
+  - name: agent-slo-vi-pham
+    interval: 1m
+    input_series:
+      - series: 'day28_agent_chats_total{outcome="done"}'
+        values: '0+1x70'
+      - series: 'day28_agent_chats_total{outcome="error"}'
+        values: '0+1x70'
+      - series: 'day28_agent_chat_seconds_bucket{le="20"}'
+        values: '0x70'
+      - series: 'day28_agent_chat_seconds_bucket{le="30"}'
+        values: '0x70'
+      - series: 'day28_agent_chat_seconds_bucket{le="60"}'
+        values: '0+2x70'
+      - series: 'day28_agent_chat_seconds_bucket{le="+Inf"}'
+        values: '0+2x70'
+    promql_expr_test:
+      - expr: day28:availability_1h
+        eval_time: 65m
+        exp_samples:
+          - {labels: 'day28:availability_1h', value: 0.5}
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: AgentAvailabilityLow
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: "Độ sẵn sàng agent 1 giờ = 50% (< 99%)"
+              description: "Tỉ lệ lượt /chat không lỗi 5xx trong 1 giờ dưới SLO 99% (chỉ xét khi >= 10 lượt/giờ)."
+      - eval_time: 65m
+        alertname: AgentLatencyHigh
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations:
+              summary: "p95 độ trễ agent 5 phút = 58.5s (> 20s)"
+              description: "95% lượt /chat phải xong trong 20 giây (chỉ xét khi >= 5 lượt trong 5 phút)."
+
+  # 7) Ít lưu lượng (3 lượt/giờ, đều lỗi) -> KHÔNG báo AvailabilityLow.
+  - name: agent-it-luu-luong
+    interval: 20m
+    input_series:
+      - series: 'day28_agent_chats_total{outcome="error"}'
+        values: '0 1 2 3'
+    alert_rule_test:
+      - {eval_time: 60m, alertname: AgentAvailabilityLow, exp_alerts: []}

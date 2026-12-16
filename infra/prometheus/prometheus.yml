@@ -1,0 +1,46 @@
+# infra/prometheus/prometheus.yml · vai A. 10 target theo contracts/metrics.md, scrape mỗi 10 giây.
+# Cổng trong container là đề xuất của hợp đồng: B/C đổi cổng thì chỉ sửa file này.
+# Bí mật không nằm ở đây: Prometheus đọc từ file do compose mount (secrets), không ghi vào repo.
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+  external_labels:
+    project: vin-day28
+
+rule_files:
+  - /etc/prometheus/slo.yaml
+
+scrape_configs:
+  # ---- vai C: /metrics. Hợp đồng ghi "không cần token"; agent-api hiện đòi METRICS_TOKEN.
+  #      Gửi kèm Bearer cũng không hại khi endpoint không đòi, nên chạy được cả hai cách.
+  - job_name: agent-api
+    authorization: {type: Bearer, credentials_file: /run/secrets/metrics_token}
+    static_configs: [{targets: ["agent-api:8000"]}]
+  - job_name: research-agent
+    authorization: {type: Bearer, credentials_file: /run/secrets/metrics_token}
+    static_configs: [{targets: ["research-agent:8000"]}]
+  - job_name: sandbox-runner
+    authorization: {type: Bearer, credentials_file: /run/secrets/metrics_token}
+    static_configs: [{targets: ["sandbox-runner:8000"]}]
+
+  # ---- vai B
+  - job_name: litellm
+    metrics_path: /metrics/          # PHẢI có "/" cuối, thiếu thì 307
+    static_configs: [{targets: ["litellm:4000"]}]
+  - job_name: mcp-data
+    static_configs: [{targets: ["mcp-data:8000"]}]
+  - job_name: mcp-knowledge
+    static_configs: [{targets: ["mcp-knowledge:8000"]}]
+  - job_name: mcp-actions
+    static_configs: [{targets: ["mcp-actions:8000"]}]
+
+  # ---- vai A
+  - job_name: pipeline
+    static_configs: [{targets: ["pipeline:8000"]}]
+
+  # ---- hạ tầng
+  - job_name: qdrant                 # Qdrant bật API key: gửi qua Authorization: Bearer
+    authorization: {type: Bearer, credentials_file: /run/secrets/qdrant_api_key}
+    static_configs: [{targets: ["qdrant:6333"]}]
+  - job_name: prometheus
+    static_configs: [{targets: ["localhost:9090"]}]
