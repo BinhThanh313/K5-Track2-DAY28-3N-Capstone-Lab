@@ -1,0 +1,10 @@
+<!-- Chủ sở hữu: B. Giới hạn RAM mỗi truy vấn. -->
+<clickhouse>
+    <profiles>
+        <default>
+            <max_memory_usage>536870912</max_memory_usage>
+            <max_threads>2</max_threads>
+            <max_block_size>8192</max_block_size>
+        </default>
+    </profiles>
+</clickhouse>

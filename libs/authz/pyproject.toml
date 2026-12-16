@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "day28-authz"
+version = "0.1.0"
+description = "JWT HS256 (iss=vin-day28) và ma trận quyền công cụ dùng chung cho agent-api, MCP server, research-agent"
+requires-python = ">=3.11"
+dependencies = ["PyJWT>=2.8,<3"]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[tool.setuptools]
+packages = ["authz"]

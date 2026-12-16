@@ -1,0 +1,55 @@
+# Tự kiểm platform · 2026-12-15T09:51:15Z · git c95bc38
+
+[PASS] CP1 postgres pg_isready
+[PASS] CP1 wal_level=logical
+[PASS] CP1 \dx có vector | 1.0.0
+[PASS] CP1 đủ 5 database | agent,airflow,capstone,langfuse,litellm
+[PASS] CP1 đủ 7 vai trò tối thiểu quyền
+[PASS] CP1 agent_app KHÔNG có UPDATE erp.credit_requests
+[PASS] CP1 MinIO 3 bucket | artifacts,lake,langfuse,
+[PASS] CP1 Qdrant thiếu api-key -> 401
+[PASS] CP1 Qdrant có api-key -> 200
+[PASS] CP1 vllm-embedding healthy
+[PASS] CP1 vllm-embedding phục vụ model 'embed' (chỉ LiteLLM vào được mạng models)
+[PASS] CP1 mọi cổng publish bind 127.0.0.1
+[PASS] CP1 litellm /health/liveliness | 200
+[PASS] CP1 litellm key sai -> 401 | 401
+[PASS] CP1 alias llm + embed | embed,llm
+[PASS] CP1 POST /v1/embeddings model=embed -> 384 chiều | dim=384
+[PASS] CP1 /metrics/ có litellm_* | 408 dòng
+[PASS] CP1 /metrics (thiếu /) -> 307 | 307
+[SKIP] CP1 chat qua alias llm | .llm.env chưa có LLM_API_KEY
+[PASS] CP1 virtual key agent-api có ngân sách | max_budget=1.0
+[PASS] CP1 virtual key research-agent có ngân sách | max_budget=0.5
+[PASS] CP1 virtual key pipeline có ngân sách | max_budget=0.1
+[PASS] CP1 virtual key mcp-knowledge có ngân sách | max_budget=0.1
+
+## Trạng thái container
+SERVICE           STATUS                       PORTS
+clickhouse        Exited (0) 2 minutes ago     
+langfuse-web      Exited (137) 2 minutes ago   
+langfuse-worker   Exited (137) 2 minutes ago   
+litellm           Up 12 minutes (healthy)      127.0.0.1:28108->4000/tcp
+litellm-init      Exited (0) 4 minutes ago     
+mcp-actions       Up 12 minutes (healthy)      127.0.0.1:28114->8000/tcp
+mcp-data          Up 12 minutes (healthy)      127.0.0.1:28112->8000/tcp
+mcp-knowledge     Up 12 minutes (healthy)      127.0.0.1:28113->8000/tcp
+minio             Up 12 minutes (healthy)      127.0.0.1:28103->9000/tcp, 127.0.0.1:28104->9001/tcp
+minio-init        Exited (0) 4 minutes ago     
+pipeline-stub     Up 2 minutes                 127.0.0.1:28116->8000/tcp
+postgres          Up 12 minutes (healthy)      5432/tcp
+qdrant            Up 12 minutes (healthy)      127.0.0.1:28107->6333/tcp
+redis             Exited (0) 2 minutes ago     
+vllm-embedding    Up 2 minutes (healthy)       
+
+## RAM (docker stats)
+NAME                         MEM USAGE / LIMIT
+vin-day28-vllm-embedding-1   2.876GiB / 3GiB
+vin-day28-litellm-1          769MiB / 1.5GiB
+vin-day28-pipeline-stub-1    28.18MiB / 128MiB
+vin-day28-mcp-knowledge-1    36.98MiB / 256MiB
+vin-day28-mcp-actions-1      56.89MiB / 256MiB
+vin-day28-mcp-data-1         72.01MiB / 256MiB
+vin-day28-qdrant-1           57.64MiB / 512MiB
+vin-day28-postgres-1         79.54MiB / 1GiB
+vin-day28-minio-1            86.81MiB / 512MiB
