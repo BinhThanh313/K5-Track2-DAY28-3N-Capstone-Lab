@@ -331,7 +331,10 @@ async def turn(body, u):
             request = {"messages": [HumanMessage(content=message)]}
         with span("agent-chat") as root:
             if root:
-                app.state.trace.update_current_trace(session_id=key, user_id=u["sub"])
+                # span gốc là "POST /chat" (FastAPI tự instrument) -> đặt tên trace để lọc được theo agent-chat
+                app.state.trace.update_current_trace(
+                    name="agent-chat", session_id=key, user_id=u["sub"]
+                )
             with span("CHAT"):
                 result = await agent.ainvoke(request, cfg)
                 if (
