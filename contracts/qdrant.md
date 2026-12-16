@@ -33,6 +33,7 @@ Mô hình embedding chạy với `--max-model-len 512` token, nên mỗi tài li
 | `content` | string | | toàn văn |
 | `revision` | string | | sha256 của `title + content` (để biết tài liệu đổi) |
 | `indexed_at` | string | | ISO-8601 UTC |
+| `embedder` | string | | bộ embed đã tạo vector: `<model>@<embed url>`, vd `embed@http://litellm:4000/v1/embeddings`. Bên đọc bỏ qua được |
 
 ## Lọc theo vai trò (lọc TRONG truy vấn, không lọc sau)
 
@@ -68,6 +69,6 @@ Truy vấn mẫu (`POST /collections/docs/points/query`):
 
 1. Tạo collection nếu chưa có, và tạo payload index cho `doc_id`, `category`, `min_role`.
 2. Embed theo lô 16. Mỗi vector phải đúng 384 chiều, sai thì bước lỗi (không ghi một phần).
-3. Upsert mọi tài liệu trong `silver/documents`.
+3. Upsert tài liệu trong `silver/documents` khi mới, đổi `revision`, **hoặc đổi `embedder`**: vector của hai bộ embed khác nhau không cùng không gian, nên đổi bộ embed (vd embed-stub khi phát triển sang `vllm-embedding` khi tích hợp) thì embed lại toàn bộ.
 4. Xóa point có `doc_id` không còn trong `silver/documents`.
 5. Ghi gauge `day28_pipeline_docs_indexed` = số point.
