@@ -1,3 +1,296 @@
-# compose/platform.yml · chủ sở hữu: vai B. Ngày 0 để rỗng; vai B thêm service trên nhánh của mình.
-# Đường dẫn tương đối tính từ thư mục compose/ (build context: ..). Network khai báo trong docker-compose.yml.
-services: {}
+# compose/platform.yml · Chủ sở hữu: B (B3, B4, B5).
+#   vllm-embedding (alias `embed` qua LiteLLM), mcp-data / mcp-knowledge / mcp-actions,
+#   Langfuse web + worker, ClickHouse, Redis.
+# Profile `mock` (KHÔNG bật trong `make up`): pipeline-stub (thay API pipeline của A), seed-small, load-docs-small.
+# Đường dẫn tương đối tính từ thư mục compose/. Giới hạn RAM theo contracts/ram-budget.md.
+
+x-mcp-common: &mcp-common
+  environment: &mcp-env
+    JWT_SECRET: ${JWT_SECRET:?}
+    PGHOST: postgres
+    PGDATABASE: capstone
+    PGUSER: agent_app
+    PGPASSWORD: ${APP_DB_PASSWORD:?}
+    LOG_LEVEL: INFO
+  depends_on:
+    postgres: {condition: service_healthy}
+  networks: [core-net, agents-net, obs-net]
+  mem_limit: 256m
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+    interval: 10s
+    timeout: 3s
+    retries: 6
+    start_period: 10s
+
+x-langfuse-env: &langfuse-env
+  DATABASE_URL: postgresql://langfuse:${LANGFUSE_DB_PASSWORD:?}@postgres:5432/langfuse
+  SALT: ${LANGFUSE_SALT:?}
+  ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY:?}
+  NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET:?}
+  NEXTAUTH_URL: http://localhost:28109
+  TELEMETRY_ENABLED: "false"
+  LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES: "false"
+  CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
+  CLICKHOUSE_URL: http://clickhouse:8123
+  CLICKHOUSE_USER: clickhouse
+  CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?}
+  CLICKHOUSE_CLUSTER_ENABLED: "false"
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  REDIS_AUTH: ${REDIS_PASSWORD:?}
+  LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_EVENT_UPLOAD_REGION: us-east-1
+  LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
+  LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?}
+  LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://minio:9000
+  LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+  LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+  LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_MEDIA_UPLOAD_REGION: us-east-1
+  LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
+  LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?}
+  LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://minio:9000
+  LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
+  LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
+  NODE_OPTIONS: --max-old-space-size=512
+  HOSTNAME: 0.0.0.0                      # Docker đặt HOSTNAME = id container; web/worker bind theo biến này
+
+services:
+  # ---------------------------------------------------------------- embedding
+  vllm-embedding:
+    image: vllm/vllm-openai-cpu:v0.35.0
+    # entrypoint của image là `vllm serve`; mô hình tải trước bằng `make models`, chạy offline
+    command:
+      - /models/${EMBED_MODEL_DIR:-paraphrase-multilingual-MiniLM-L12-v2}
+      - --runner
+      - pooling
+      - --served-model-name
+      - embed
+      - --max-model-len
+      - "512"
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+    environment:
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      VLLM_CPU_KVCACHE_SPACE: "1"
+      # sentence_bert_config ghi max_seq_length=128 nhưng BertModel có max_position_embeddings=512 (vị trí tuyệt đối),
+      # nên --max-model-len 512 theo đặc tả là an toàn (không vượt bảng vị trí).
+      VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
+      VLLM_NO_USAGE_STATS: "1"
+      DO_NOT_TRACK: "1"
+    volumes:
+      - ../models:/models:ro
+    networks: [models]               # mạng internal: không ra Internet, chỉ LiteLLM vào được
+    shm_size: 512m
+    mem_limit: 3g
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 120s
+
+  # ---------------------------------------------------------------- MCP servers
+  mcp-data:
+    <<: *mcp-common
+    build:
+      context: ..
+      dockerfile: services/mcp-common/Dockerfile
+      args: {SERVICE_DIR: mcp-data, MODULE: mcp_data}
+    image: vin-day28/mcp-data:local
+    environment:
+      <<: *mcp-env
+      SERVICE_NAME: mcp-data
+      PIPELINE_URL: ${PIPELINE_URL:-http://pipeline:8000}
+      PIPELINE_TOKEN: ${PIPELINE_TOKEN:?}
+    ports:
+      - "127.0.0.1:28112:8000"
+
+  mcp-knowledge:
+    <<: *mcp-common
+    build:
+      context: ..
+      dockerfile: services/mcp-common/Dockerfile
+      args: {SERVICE_DIR: mcp-knowledge, MODULE: mcp_knowledge}
+    image: vin-day28/mcp-knowledge:local
+    environment:
+      <<: *mcp-env
+      SERVICE_NAME: mcp-knowledge
+      LITELLM_URL: ${LITELLM_URL:-http://litellm:4000}
+      MCP_LITELLM_KEY: ${MCP_LITELLM_KEY:?}
+      QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+      QDRANT_API_KEY: ${QDRANT_API_KEY:?}
+      QDRANT_COLLECTION: docs
+      EMBED_DIM: "384"
+    depends_on:
+      postgres: {condition: service_healthy}
+      qdrant: {condition: service_healthy}
+      # cần MCP_LITELLM_KEY đã được tạo; đồng thời giúp `up --wait` coi litellm-init (thoát 0) là thành công
+      litellm-init: {condition: service_completed_successfully}
+    ports:
+      - "127.0.0.1:28113:8000"
+
+  mcp-actions:
+    <<: *mcp-common
+    build:
+      context: ..
+      dockerfile: services/mcp-common/Dockerfile
+      args: {SERVICE_DIR: mcp-actions, MODULE: mcp_actions}
+    image: vin-day28/mcp-actions:local
+    environment:
+      <<: *mcp-env
+      SERVICE_NAME: mcp-actions
+    ports:
+      - "127.0.0.1:28114:8000"
+
+  # ---------------------------------------------------------------- Langfuse (B5)
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8.33.6-alpine
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: clickhouse
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?}
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - clickhouse-logs:/var/log/clickhouse-server
+      - ../infra/langfuse/clickhouse/low-memory.xml:/etc/clickhouse-server/config.d/low-memory.xml:ro
+      - ../infra/langfuse/clickhouse/low-memory-users.xml:/etc/clickhouse-server/users.d/low-memory-users.xml:ro
+    ulimits:
+      nofile: {soft: 262144, hard: 262144}
+    networks: [obs-net]
+    mem_limit: 1536m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8123/ping || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  redis:
+    image: redis:7.2.11-alpine
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --maxmemory 96mb --maxmemory-policy noeviction --save ''"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+    networks: [obs-net]
+    mem_limit: 128m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  langfuse-worker:
+    image: langfuse/langfuse-worker:3.227.1
+    environment:
+      <<: *langfuse-env
+    depends_on:
+      postgres: {condition: service_healthy}
+      clickhouse: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      minio-init: {condition: service_completed_successfully}
+    networks: [core-net, obs-net]
+    mem_limit: 768m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3030/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  langfuse-web:
+    image: langfuse/langfuse:3.227.1
+    environment:
+      <<: *langfuse-env
+      NODE_OPTIONS: --max-old-space-size=1024   # web cần ~600 MB heap lúc khởi động (512 bị OOM)
+      # khởi tạo không cần giao diện: org/project/khóa API trùng LANGFUSE_PUBLIC_KEY/SECRET_KEY trong .env
+      LANGFUSE_INIT_ORG_ID: vin-day28
+      LANGFUSE_INIT_ORG_NAME: vin-day28
+      LANGFUSE_INIT_PROJECT_ID: vin-day28
+      LANGFUSE_INIT_PROJECT_NAME: capstone-day28
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_SECRET_KEY:?}
+      LANGFUSE_INIT_USER_EMAIL: ${LANGFUSE_INIT_USER_EMAIL:-admin@day28.local}
+      LANGFUSE_INIT_USER_NAME: admin
+      LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_INIT_USER_PASSWORD:?}
+    depends_on:
+      postgres: {condition: service_healthy}
+      clickhouse: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      minio-init: {condition: service_completed_successfully}
+    ports:
+      - "127.0.0.1:28109:3000"
+    networks: [core-net, obs-net]
+    mem_limit: 1280m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/public/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  # ---------------------------------------------------------------- mock (chỉ khi phát triển)
+  pipeline-stub:
+    profiles: [mock]
+    build: ../mocks/platform/pipeline-stub
+    image: vin-day28/pipeline-stub:local
+    environment:
+      PIPELINE_TOKEN: ${PIPELINE_TOKEN:?}
+      PGHOST: postgres
+      PGPASSWORD: ${APP_DB_PASSWORD:?}
+      CONTRACTS_DIR: /contracts/pipeline-api
+    volumes:
+      - ../contracts/pipeline-api:/contracts/pipeline-api:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+    networks:
+      core-net: {aliases: [pipeline]}
+      agents-net: {aliases: [pipeline]}
+    ports:
+      - "127.0.0.1:28116:8000"
+    mem_limit: 128m
+
+  seed-small:                        # nạp contracts/fixtures/seed_small.sql (idempotent)
+    profiles: [mock]
+    image: pgvector/pgvector:pg16
+    entrypoint: ["psql", "-v", "ON_ERROR_STOP=1", "-h", "postgres", "-U", "postgres", "-d", "capstone",
+                 "-f", "/fixtures/seed_small.sql"]
+    environment:
+      PGPASSWORD: ${PG_ADMIN_PASSWORD:?}
+    volumes:
+      - ../contracts/fixtures:/fixtures:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+    networks: [core-net]
+    restart: "no"
+
+  load-docs-small:                   # embed contracts/fixtures/docs_small.json -> Qdrant `docs`
+    profiles: [mock]
+    image: vin-day28/pipeline-stub:local
+    build: ../mocks/platform/pipeline-stub
+    command: ["python", "load_docs.py"]
+    environment:
+      MCP_LITELLM_KEY: ${MCP_LITELLM_KEY:?}
+      QDRANT_API_KEY: ${QDRANT_API_KEY:?}
+      DOCS_FILE: /fixtures/docs_small.json
+    volumes:
+      - ../contracts/fixtures:/fixtures:ro
+    depends_on:
+      litellm-init: {condition: service_completed_successfully}
+      vllm-embedding: {condition: service_healthy}
+      qdrant: {condition: service_healthy}
+    networks: [core-net, agents-net]
+    restart: "no"
+
+volumes:
+  clickhouse-data: {}
+  clickhouse-logs: {}

@@ -1,4 +1,55 @@
-# Capstone Day 28 · Trợ lý dữ liệu nội bộ (repo học viên)
+# Capstone Day 28 · Trợ lý dữ liệu nội bộ (nhóm vin-day28)
+
+Nền tảng "trợ lý dữ liệu nội bộ" chạy bằng Docker Compose trên laptop: CDC -> lakehouse -> Gold, tài liệu -> Qdrant, agent có duyệt người, gateway LiteLLM + 3 MCP server, quan sát bằng Prometheus/Grafana/Langfuse. Thành viên và vai: [TEAM.md](TEAM.md), chia việc: [PHAN-CONG.md](PHAN-CONG.md).
+
+## Chạy từ máy trống
+
+Cần: Docker Desktop (cấp >= 12 GiB RAM, 6 CPU; xem [guides/00-SETUP-LAPTOP.md](guides/00-SETUP-LAPTOP.md)), GNU make, bash (Windows: Git Bash + `winget install ezwinports.make`), khóa API của một nhà cung cấp mô hình mà LiteLLM hỗ trợ.
+
+```bash
+git clone <link-repo> vin-day28 && cd vin-day28
+make init-env                       # sinh .env (bí mật ngẫu nhiên) và .llm.env từ mẫu
+# điền LLM_API_KEY vào .llm.env; đổi mô hình bằng LLM_MODEL trong .env (mặc định openrouter/anthropic/claude-haiku-4.5)
+make up                             # tải mô hình embedding lần đầu (make models), dựng toàn hệ, chờ healthy; gọi lại an toàn
+make verify                         # tự kiểm từng chặng, ghi evidence/
+make test                           # bộ chấp nhận 10 case
+```
+
+`make status` xem trạng thái, `make stop` dừng (giữ dữ liệu), `make reset` xóa sạch container + volume (hỏi lại trước khi xóa).
+Không bao giờ commit `.env`, `.llm.env` (đã gitignore).
+
+## Cổng (tất cả bind 127.0.0.1)
+
+| Cổng | Service | Ghi chú |
+|---|---|---|
+| 28101 | agent-api | `/chat`, `/auth/login`, `/tools/call` ([API-SPEC](docs/API-SPEC.md)) |
+| 28102 | airflow | UI, user `admin` / `AIRFLOW_ADMIN_PASSWORD` |
+| 28103 / 28104 | minio | S3 API / console, `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` |
+| 28105 | grafana | `admin` / `GRAFANA_ADMIN_PASSWORD` |
+| 28106 | prometheus | |
+| 28107 | qdrant | cần header `api-key` |
+| 28108 | litellm | alias `llm`, `embed`; `/mcp`; `/metrics/` |
+| 28109 | langfuse | `LANGFUSE_INIT_USER_EMAIL` / `LANGFUSE_INIT_USER_PASSWORD`, project `capstone-day28` |
+| 28111 | research-agent | A2A, `/.well-known/agent-card.json` công khai |
+| 28112 / 28113 / 28114 | mcp-data / mcp-knowledge / mcp-actions | MCP streamable HTTP `/mcp`, cần JWT |
+| 28115 | connect (Debezium) | |
+| 28116 | pipeline | cần `PIPELINE_TOKEN` |
+
+Không publish: postgres, kafka, vllm-embedding (mạng nội bộ `models`), clickhouse, redis, sandbox-runner.
+
+## Phát triển từng phần (không cần các vai khác)
+
+| Vai | Lệnh | Ghi chú |
+|---|---|---|
+| B · Platform | `make mock-up` | thêm `pipeline-stub` (thay API pipeline), nạp `contracts/fixtures/` vào Postgres và Qdrant |
+| | `make token ROLE=viewer` | in một JWT thử (1 giờ) |
+| | `make verify` | CP1 + CP4 + Langfuse -> `evidence/cp1-core.txt`, `cp4-gateway.txt`, `b5-langfuse.txt` |
+
+Hợp đồng giữa các phần nằm trong [contracts/](contracts/): schema, API pipeline, Qdrant, công cụ MCP ([mcp-tools.md](contracts/mcp-tools.md)), metrics, ngân sách RAM.
+
+---
+
+## Đề bài (repo học viên gốc)
 
 Nhóm 3–6 người dựng lại **toàn bộ** một nền tảng "trợ lý dữ liệu nội bộ" chạy bằng Docker Compose trên laptop, rồi nộp **link repo công khai** lên LMS.
 

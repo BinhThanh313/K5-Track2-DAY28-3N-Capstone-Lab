@@ -1,0 +1,67 @@
+# infra/prometheus/slo.yaml · vai A. SLO và alert theo contracts/metrics.md.
+# Nguyên tắc: KHÔNG báo sai khi hệ nhàn rỗi.
+#   - Alert SLO của agent chỉ xét khi đủ lưu lượng (>= 10 chat/giờ, >= 5 chat/5 phút).
+#   - Độ tươi Gold (time() - published) chỉ hiện trên panel, KHÔNG làm alert: Gold chỉ đổi khi nguồn đổi.
+#   - Pipeline dùng nhịp tim: bước bronze "ok" mỗi phút (kể cả khi không có sự kiện mới).
+groups:
+  - name: day28-slo-recording
+    interval: 30s
+    rules:
+      - record: day28:agent_chats:increase1h
+        expr: sum(increase(day28_agent_chats_total[1h]))
+      - record: day28:agent_chats:increase5m
+        expr: sum(increase(day28_agent_chats_total[5m]))
+      - record: day28:availability_1h
+        expr: |
+          sum(increase(day28_agent_chats_total{outcome!="error"}[1h]))
+            /
+          sum(increase(day28_agent_chats_total[1h]))
+      - record: day28:latency_p95_5m
+        expr: histogram_quantile(0.95, sum by (le) (rate(day28_agent_chat_seconds_bucket[5m])))
+      - record: day28:litellm_latency_p95_5m
+        expr: histogram_quantile(0.95, sum by (le) (rate(litellm_request_total_latency_metric_bucket[5m])))
+
+  - name: day28-alerts
+    rules:
+      - alert: AgentAvailabilityLow
+        expr: day28:availability_1h < 0.99 and day28:agent_chats:increase1h >= 10
+        for: 5m
+        labels: {severity: page}
+        annotations:
+          summary: "Độ sẵn sàng agent 1 giờ = {{ $value | humanizePercentage }} (< 99%)"
+          description: "Tỉ lệ lượt /chat không lỗi 5xx trong 1 giờ dưới SLO 99% (chỉ xét khi >= 10 lượt/giờ)."
+
+      - alert: AgentLatencyHigh
+        expr: day28:latency_p95_5m > 20 and day28:agent_chats:increase5m >= 5
+        for: 5m
+        labels: {severity: ticket}
+        annotations:
+          summary: "p95 độ trễ agent 5 phút = {{ $value | humanizeDuration }} (> 20s)"
+          description: "95% lượt /chat phải xong trong 20 giây (chỉ xét khi >= 5 lượt trong 5 phút)."
+
+      - alert: PipelineStalled
+        # Nhịp tim: Airflow gọi bronze mỗi phút. 15 phút không có lần "ok" nào, hoặc mất hẳn series
+        # (pipeline chết / chưa từng chạy) -> pipeline bị treo.
+        expr: |
+          sum(increase(day28_pipeline_steps_total{step="bronze",outcome="ok"}[15m])) == 0
+          or absent(day28_pipeline_steps_total{step="bronze",outcome="ok"})
+        for: 5m    # 5m chứ không 1m: Prometheus vừa khởi động có cửa sổ 15m gần rỗng -> tránh báo sai
+        labels: {severity: page}
+        annotations:
+          summary: "Pipeline không có nhịp tim bronze trong 15 phút"
+          description: "Kiểm tra Airflow scheduler, service pipeline, Kafka/Debezium (xem DOC-OPS-03)."
+
+      - alert: PipelineErrors
+        expr: sum by (step, outcome) (increase(day28_pipeline_steps_total{outcome=~"error|contract_failed"}[10m])) > 0
+        labels: {severity: ticket}
+        annotations:
+          summary: "Bước {{ $labels.step }} có kết quả {{ $labels.outcome }} trong 10 phút"
+          description: "contract_failed: xem báo cáo contracts/ và quarantine/ trên MinIO; error: xem log pipeline/Airflow."
+
+      - alert: ScrapeDown
+        expr: up == 0
+        for: 1m
+        labels: {severity: page}
+        annotations:
+          summary: "Không scrape được {{ $labels.job }} ({{ $labels.instance }})"
+          description: "Target {{ $labels.job }} down hoặc /metrics lỗi trong 1 phút."

@@ -1,0 +1,4 @@
+# Tự kiểm platform · 2026-12-15T09:52:09Z · git c95bc38
+
+[PASS] B5 Langfuse /api/public/health | {"status":"OK","version":"3.227.1"}
+[PASS] B5 Langfuse có trace (LiteLLM gửi lên) | 6 trace

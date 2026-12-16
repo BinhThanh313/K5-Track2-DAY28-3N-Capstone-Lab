@@ -1,0 +1,26 @@
+# Tự kiểm platform · 2026-12-15T09:51:15Z · git c95bc38
+
+[PASS] CP4 tools/list mcp_data (trực tiếp) | describe_dataset,get_lineage,query_gold,read_crm,read_erp
+[PASS] CP4 tools/list mcp_knowledge (trực tiếp) | get_document,search_documents
+[PASS] CP4 tools/list mcp_actions (trực tiếp) | create_credit_request
+[PASS] CP4 MCP không có token -> 401 | 401
+[PASS] CP4 MCP token ký sai khóa -> 401 | 401
+[PASS] CP4 viewer read_crm được phép | 5 dòng
+[PASS] CP4 viewer read_erp -> forbidden (MCP trực tiếp) | forbidden
+[PASS] CP4 viewer create_credit_request -> forbidden | forbidden
+[PASS] CP4 research read_crm -> forbidden | forbidden
+[PASS] CP4 analyst read_erp limit=1000 | 4 đơn
+[PASS] CP4 query_gold account_facts có gold_version | gold_version=1
+[PASS] CP4 get_lineage | 2 sự kiện
+[PASS] CP4 tham số sai -> invalid_argument | invalid_argument
+[PASS] CP4 viewer chỉ thấy tài liệu min_role=viewer | viewer
+[PASS] CP4 analyst thấy cả tài liệu min_role=analyst | analyst,viewer
+[PASS] CP4 viewer get_document tài liệu analyst -> not_found | not_found
+[PASS] CP4 search_documents trả kết quả | DOC-CREDIT-01,DOC-CREDIT-02,DOC-CREDIT-04
+[PASS] CP4 create_credit_request lần 1 tạo mới | R-4753467079
+[PASS] CP4 lần 2 cùng key -> cùng mã, idempotent_replay | R-4753467079
+[PASS] CP4 gọi 2 lần cùng key -> đúng 1 dòng trong ERP | 1 dòng
+[PASS] CP4 cùng key khác số tiền -> conflict | conflict
+[PASS] CP4 tools/list qua LiteLLM /mcp đủ 8 công cụ | 8 công cụ
+[PASS] CP4 viewer read_erp qua LiteLLM -> bị từ chối (JWT chuyển tiếp) | {'error': {'code': 'forbidden', 'message': "vai trò 'viewer' không được dùng 'read_erp'"}}
+[PASS] CP4 analyst read_crm qua LiteLLM
